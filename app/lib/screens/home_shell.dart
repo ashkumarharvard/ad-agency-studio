@@ -122,6 +122,14 @@ class _HomeShellState extends State<HomeShell> {
             child: DropdownButton<int?>(
               value: s.agencyId,
               isExpanded: compact,
+              // Menu items wrap instead of truncating, so similar long names stay distinguishable.
+              itemHeight: null,
+              selectedItemBuilder: (context) => [
+                if (s.isAdmin)
+                  const Text('All agencies', overflow: TextOverflow.ellipsis),
+                for (final a in memberAgencies)
+                  Text(a['name'], overflow: TextOverflow.ellipsis),
+              ],
               hint: const Text('Select agency'),
               underline: const SizedBox(),
               items: [
@@ -133,7 +141,7 @@ class _HomeShellState extends State<HomeShell> {
                 for (final a in memberAgencies)
                   DropdownMenuItem(
                     value: a['id'] as int,
-                    child: Text(a['name'], overflow: TextOverflow.ellipsis),
+                    child: Text(a['name']),
                   ),
               ],
               onChanged: (id) => s.selectAgency(
