@@ -110,14 +110,18 @@ class _HomeShellState extends State<HomeShell> {
               .where((a) => s.memberships.any((m) => m['agency_id'] == a['id']))
               .toList();
 
+    // Phone widths keep only the menu, agency picker, Refresh and Sign out.
+    final compact = MediaQuery.sizeOf(context).width < 600;
     final appBar = AppBar(
-      title: const Text('Ad Agency Studio'),
+      title: compact ? null : const Text('Ad Agency Studio'),
       actions: [
         if (memberAgencies.isNotEmpty)
-          Padding(
+          Container(
+            width: compact ? 150 : null,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: DropdownButton<int?>(
               value: s.agencyId,
+              isExpanded: compact,
               hint: const Text('Select agency'),
               underline: const SizedBox(),
               items: [
@@ -129,7 +133,7 @@ class _HomeShellState extends State<HomeShell> {
                 for (final a in memberAgencies)
                   DropdownMenuItem(
                     value: a['id'] as int,
-                    child: Text(a['name']),
+                    child: Text(a['name'], overflow: TextOverflow.ellipsis),
                   ),
               ],
               onChanged: (id) => s.selectAgency(
@@ -137,22 +141,23 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ),
           ),
-        if (s.role != null)
+        if (s.role != null && !compact)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Chip(label: Text(s.role!.name.toUpperCase())),
           ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Center(child: Text(s.email)),
-        ),
+        if (!compact)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Center(child: Text(s.email)),
+          ),
         IconButton(
           tooltip: 'Refresh',
           icon: const Icon(Icons.refresh),
           onPressed: () => s.refresh(),
         ),
         IconButton(
-          tooltip: 'Sign out',
+          tooltip: 'Sign out ${s.email}',
           icon: const Icon(Icons.logout),
           onPressed: () => s.logout(),
         ),
