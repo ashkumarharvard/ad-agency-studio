@@ -103,6 +103,7 @@ Future<bool> showScheduleDialog(
       builder: (ctx, set) {
         return AlertDialog(
           title: const Text('Schedule post'),
+          scrollable: true,
           content: SizedBox(
             width: 480,
             child: Column(
