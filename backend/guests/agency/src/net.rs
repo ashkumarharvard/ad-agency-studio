@@ -39,6 +39,8 @@ fn api_error(v: &Value) -> String {
 }
 
 pub async fn send(method: Method, url: &str, headers: &[(&str, String)], body: Vec<u8>) -> R<Resp> {
+  // Query strings may carry tokens or app secrets; keep them out of user-visible errors.
+  let shown = url.split('?').next().unwrap_or_default();
   let mut b = http::Request::builder().method(method).uri(url);
   for (k, v) in headers {
     b = b.header(*k, v.as_str());
@@ -47,17 +49,17 @@ pub async fn send(method: Method, url: &str, headers: &[(&str, String)], body: V
     // Send a fixed length instead of chunked encoding; TikTok uploads require it.
     b = b.header("content-length", body.len());
   }
-  let req = b.body(Body::from(body)).map_err(|e| format!("bad request to {url}: {e}"))?;
+  let req = b.body(Body::from(body)).map_err(|e| format!("bad request to {shown}: {e}"))?;
   let mut client = Client::new();
   client.set_connect_timeout(Duration::from_secs(20));
   client.set_first_byte_timeout(Duration::from_secs(300));
-  let mut resp = client.send(req).await.map_err(|e| format!("request to {url} failed: {e}"))?;
+  let mut resp = client.send(req).await.map_err(|e| format!("request to {shown} failed: {e}"))?;
   let status = resp.status().as_u16();
   let body = resp
     .body_mut()
     .contents()
     .await
-    .map_err(|e| format!("reading response from {url} failed: {e}"))?
+    .map_err(|e| format!("reading response from {shown} failed: {e}"))?
     .to_vec();
   Ok(Resp { status, body })
 }
