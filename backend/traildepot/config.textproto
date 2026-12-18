@@ -91,9 +91,8 @@ record_apis: [
   {
     name: "social_accounts"
     table_name: "social_accounts"
-    acl_authenticated: [CREATE, READ, UPDATE, DELETE]
+    acl_authenticated: [CREATE, UPDATE, DELETE]
     create_access_rule: "_REQ_.created_by = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id AND role = 'manager') AND EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _REQ_.agency_id)"
-    read_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
     update_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id) AND (_REQ_.customer_id IS NULL OR EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _ROW_.agency_id))"
     delete_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
   },
@@ -124,9 +123,14 @@ record_apis: [
   {
     name: "platform_settings"
     table_name: "platform_settings"
-    acl_authenticated: [READ, UPDATE]
+    acl_authenticated: [UPDATE]
+    update_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) AND (_REQ_.id IS NULL OR _REQ_.id = 1) AND _REQ_.media_secret IS NULL"
+  },
+  {
+    name: "platform_settings_view"
+    table_name: "platform_settings_view"
+    acl_authenticated: [READ]
     read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
-    update_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) AND (_REQ_.id IS NULL OR _REQ_.id = 1)"
   },
   {
     name: "model_filters"
