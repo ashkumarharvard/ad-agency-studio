@@ -76,6 +76,10 @@ class _BillingScreenState extends State<BillingScreen> {
     final s = AppScope.of(context);
     final a = s.agency!;
     final theme = Theme.of(context);
+    final paidUp =
+        a['subscription_status'] == 'active' &&
+        ((a['paid_until'] as num?) ?? 0) * 1000 >
+            DateTime.now().millisecondsSinceEpoch;
     return PageScaffold(
       title: 'Billing & credits',
       child: ListView(
@@ -102,13 +106,16 @@ class _BillingScreenState extends State<BillingScreen> {
                   Text('Paid until: ${fmtDate(a['paid_until'])}'),
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    onPressed: _payMonthly,
+                    // A recurring Stripe link renews by itself; paying again would add a second subscription.
+                    onPressed: paidUp ? null : _payMonthly,
                     icon: const Icon(Icons.credit_card),
                     label: Text('Pay ${money(a['monthly_fee'])} by card'),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Opens the secure Stripe checkout. The subscription becomes active automatically once Stripe confirms the payment.',
+                    paidUp
+                        ? 'Paid up. Stripe renews the subscription automatically each month.'
+                        : 'Opens the secure Stripe checkout. The subscription becomes active automatically once Stripe confirms the payment.',
                     style: theme.textTheme.bodySmall,
                   ),
                   const Divider(height: 32),
