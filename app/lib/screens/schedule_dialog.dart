@@ -143,7 +143,11 @@ Future<bool> showScheduleDialog(
                         ),
                       ),
                   ],
-                  onChanged: (v) => set(() => choose(v)),
+                  onChanged: (v) => set(() {
+                    choose(v);
+                    find.clear();
+                    findHelp = null;
+                  }),
                 ),
                 DropdownButtonFormField<int>(
                   key: ValueKey(contentId),

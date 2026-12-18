@@ -244,7 +244,8 @@ List<Rec> matchContent(List<Rec> contents, String input) {
   final q = input.trim().toLowerCase();
   if (q.isEmpty) return const [];
   // Only a copied "Content #12…" or a bare "#12" is a reference; "#1 reason to switch" is text.
-  final ref = RegExp(r'^content\s*#\s*(\d+)\b|^#\s*(\d+)$').firstMatch(q);
+  final ref = RegExp(r'^content\s*#\s*(\d+)\s*(?::|$)|^#\s*(\d+)$')
+      .firstMatch(q);
   if (ref != null) {
     final id = int.parse(ref.group(1) ?? ref.group(2)!);
     return contents.where((c) => c['id'] == id).toList();
