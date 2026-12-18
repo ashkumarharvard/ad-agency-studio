@@ -138,6 +138,7 @@ def main():
 email {{}}
 server {{
   application_name: "Ad Agency Studio"
+  request_size_limit_bytes: 157286400
   logs_retention_sec: 604800
 }}
 auth {{
