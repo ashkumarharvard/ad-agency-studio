@@ -136,12 +136,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final data = {
       'name': name.text.trim(),
       'notes': notes.text.trim(),
+      // Only edited contact fields are sent, so a contact that failed to load is never blanked.
       for (final (k, ctl) in [
         ('contact_name', contactName),
         ('contact_email', contactEmail),
         ('contact_phone', contactPhone),
       ])
-        k: ctl.text.trim().isEmpty ? null : ctl.text.trim(),
+        if (ctl.text.trim() != '${contact?[k] ?? ''}')
+          k: ctl.text.trim().isEmpty ? null : ctl.text.trim(),
       'facebook_app_id': fbId.text.trim(),
       'tiktok_client_key': ttKey.text.trim(),
       if (fbSecret.text.trim().isNotEmpty)
