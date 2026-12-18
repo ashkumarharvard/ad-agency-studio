@@ -38,7 +38,8 @@ pub async fn run_due() -> String {
     let claimed = match rows(
       "UPDATE schedules SET status = 'publishing', attempted_at = unixepoch(), error = NULL, \
        external_post_id = NULL \
-       WHERE id = (SELECT id FROM schedules WHERE status = 'scheduled' AND scheduled_at <= unixepoch() \
+       WHERE id = (SELECT id FROM schedules WHERE status = 'scheduled' AND approval = 'approved' \
+       AND scheduled_at <= unixepoch() \
        ORDER BY scheduled_at LIMIT 1) RETURNING id",
       vec![],
     )

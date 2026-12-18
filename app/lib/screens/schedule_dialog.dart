@@ -260,15 +260,19 @@ Future<bool> showScheduleDialog(
     return false;
   }
   final c = contents.firstWhere((c) => c['id'] == contentId);
-  return guard(context, () async {
-    await s.api('schedules').create({
-      'agency_id': s.agencyId,
-      'content_id': contentId,
-      'social_account_id': accountId,
-      'campaign_id': c['campaign_id'],
-      'caption': caption.text.trim(),
-      'scheduled_at': toEpoch(when),
-      'created_by': s.userId,
-    });
-  }, success: 'Post scheduled');
+  return guard(
+    context,
+    () async {
+      await s.api('schedules').create({
+        'agency_id': s.agencyId,
+        'content_id': contentId,
+        'social_account_id': accountId,
+        'campaign_id': c['campaign_id'],
+        'caption': caption.text.trim(),
+        'scheduled_at': toEpoch(when),
+        'created_by': s.userId,
+      });
+    },
+    success: s.isManager ? 'Post scheduled' : 'Sent to a manager for approval',
+  );
 }

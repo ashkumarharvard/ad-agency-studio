@@ -188,8 +188,11 @@ class StatusChip extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final color = switch (label) {
       'active' || 'posted' || 'paid' || 'completed' => Colors.green,
-      'failed' || 'past_due' || 'cancelled' => cs.error,
-      'pending' || 'scheduled' || 'trial' => Colors.orange,
+      'failed' || 'past_due' || 'cancelled' || 'rejected' => cs.error,
+      'pending' ||
+      'scheduled' ||
+      'trial' ||
+      'awaiting approval' => Colors.orange,
       _ => cs.outline,
     };
     return Container(

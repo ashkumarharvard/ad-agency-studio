@@ -159,6 +159,20 @@ expect("artist cannot mark post as posted", call("PATCH", f"/api/records/v1/sche
 expect("artist cannot set external post id", call("PATCH", f"/api/records/v1/schedules/{sid}", {"external_post_id": "x"}, art)[0], False)
 expect("artist reschedules post", call("PATCH", f"/api/records/v1/schedules/{sid}", {"scheduled_at": 1900000100}, art)[0], True)
 
+# --- Schedules: artist posts need a manager's approval ---
+s, aid = create("schedules", {"agency_id": int(agency), "content_id": int(content), "social_account_id": int(social), "scheduled_at": 1900000000, "created_by": art["sub"], "approval": "approved"}, art)
+expect("artist schedule starts pending", 200 if call("GET", f"/api/records/v1/schedules/{aid}", None, art)[1]["approval"] == "pending" else 500, True)
+expect("artist cannot approve own post", call("PATCH", f"/api/records/v1/schedules/{aid}", {"approval": "approved", "reviewed_by": art["sub"]}, art)[0], False)
+expect("manager cannot approve as someone else", call("PATCH", f"/api/records/v1/schedules/{aid}", {"approval": "approved", "reviewed_by": art["sub"]}, mgr)[0], False)
+expect("manager rejects post", call("PATCH", f"/api/records/v1/schedules/{aid}", {"approval": "rejected", "reviewed_by": mgr["sub"], "review_note": "Off brand"}, mgr)[0], True)
+expect("artist re-captions and resubmits", call("PATCH", f"/api/records/v1/schedules/{aid}", {"approval": "pending", "caption": "Better"}, art)[0], True)
+expect("manager approves post", call("PATCH", f"/api/records/v1/schedules/{aid}", {"approval": "approved", "reviewed_by": mgr["sub"]}, mgr)[0], True)
+s, row = call("GET", f"/api/records/v1/schedules/{aid}", None, art)
+expect("approval records reviewer and time", 200 if row["approval"] == "approved" and row["reviewed_at"] and row["review_note"] is None else 500, True)
+expect("artist cannot re-caption approved post", call("PATCH", f"/api/records/v1/schedules/{aid}", {"caption": "Sneaky"}, art)[0], False)
+s, mid = create("schedules", {"agency_id": int(agency), "content_id": int(content), "social_account_id": int(social), "scheduled_at": 1900000000, "created_by": mgr["sub"]}, mgr)
+expect("manager schedule is approved", 200 if call("GET", f"/api/records/v1/schedules/{mid}", None, mgr)[1]["approval"] == "approved" else 500, True)
+
 s, fb = create("feedback", {"agency_id": int(agency), "user": art["sub"], "rating": 4, "comment": "Nice",
                            "author_name": "Fake", "created": 99999999999999}, art)
 expect("artist leaves feedback", s, True)

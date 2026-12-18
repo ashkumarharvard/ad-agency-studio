@@ -116,12 +116,19 @@ APIS = [
                  " AND _REQ_.attempted_at IS NULL"),
          read=member("_ROW_.agency_id"),
          # Users may reschedule, retry or cancel; only the publishing job sets other states.
-         update=(f"(_ROW_.created_by = _USER_.id OR {manager('_ROW_.agency_id')})"
-                 f" AND {same_agency()} AND _ROW_.status NOT IN ('publishing', 'posted')"
+         # Managers approve or reject; authors may resubmit, but not re-caption an approved post.
+         update=(f"{same_agency()} AND _ROW_.status NOT IN ('publishing', 'posted')"
                  " AND (_REQ_.status IS NULL OR _REQ_.status IN ('scheduled', 'cancelled'))"
                  " AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL"
-                 " AND _REQ_.attempted_at IS NULL"
-                 " AND _REQ_.content_id IS NULL AND _REQ_.social_account_id IS NULL"),
+                 " AND _REQ_.attempted_at IS NULL AND _REQ_.reviewed_at IS NULL"
+                 " AND _REQ_.content_id IS NULL AND _REQ_.social_account_id IS NULL"
+                 f" AND (({manager('_ROW_.agency_id')}"
+                 " AND (_REQ_.approval IS NULL AND _REQ_.reviewed_by IS NULL"
+                 " OR _REQ_.approval IN ('approved', 'rejected') AND _REQ_.reviewed_by = _USER_.id))"
+                 " OR (_ROW_.created_by = _USER_.id"
+                 " AND (_REQ_.approval IS NULL OR _REQ_.approval = 'pending')"
+                 " AND _REQ_.reviewed_by IS NULL AND _REQ_.review_note IS NULL"
+                 " AND (_REQ_.caption IS NULL OR _ROW_.approval != 'approved')))"),
          delete=f"_ROW_.created_by = _USER_.id OR {manager('_ROW_.agency_id')}"),
     dict(name="feedback", table="feedback", acl=["CREATE", "READ", "DELETE"],
          create=f"_REQ_.user = _USER_.id AND {member('_REQ_.agency_id')}",
