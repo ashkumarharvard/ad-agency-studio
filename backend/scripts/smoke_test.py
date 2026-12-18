@@ -159,7 +159,8 @@ expect("artist cannot mark post as posted", call("PATCH", f"/api/records/v1/sche
 expect("artist cannot set external post id", call("PATCH", f"/api/records/v1/schedules/{sid}", {"external_post_id": "x"}, art)[0], False)
 expect("artist reschedules post", call("PATCH", f"/api/records/v1/schedules/{sid}", {"scheduled_at": 1900000100}, art)[0], True)
 
-s, fb = create("feedback", {"agency_id": int(agency), "user": art["sub"], "rating": 4, "comment": "Nice"}, art)
+s, fb = create("feedback", {"agency_id": int(agency), "user": art["sub"], "rating": 4, "comment": "Nice",
+                           "author_name": "Fake", "created": 99999999999999}, art)
 expect("artist leaves feedback", s, True)
 expect("feedback rating must be 1-5", create("feedback", {"agency_id": int(agency), "user": art["sub"], "rating": 6}, art)[0], False)
 expect("cannot leave feedback as someone else", create("feedback", {"agency_id": int(agency), "user": mgr["sub"], "rating": 5}, art)[0], False)
@@ -167,7 +168,8 @@ expect("manager leaves feedback", create("feedback", {"agency_id": int(agency), 
 expect("manager cannot read feedback", 200 if count("feedback", mgr) <= 0 else 500, True)
 expect("artist cannot read own feedback", 200 if count("feedback", art) <= 0 else 500, True)
 s, row = call("GET", f"/api/records/v1/feedback/{fb}", None, admin)
-expect("admin reads feedback with author", 200 if s == 200 and row["author_email"] == "artist@example.com" else 500, True)
+expect("admin reads feedback with server-set author and date", 200 if s == 200 and row["author_email"] == "artist@example.com"
+       and row["author_name"] != "Fake" and row["created"] < 9999999999 else 500, True)
 
 if "--handlers" in sys.argv:
     import handler_checks
