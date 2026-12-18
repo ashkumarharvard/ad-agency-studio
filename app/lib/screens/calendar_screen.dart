@@ -4,6 +4,7 @@ import 'package:trailbase/trailbase.dart';
 
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/media_view.dart';
 import 'schedule_dialog.dart';
 
 class CalendarScreen extends StatefulWidget {
@@ -202,6 +203,62 @@ class _CalendarScreenState extends State<CalendarScreen> {
     }, approve ? 'Approved. It posts at its scheduled time.' : 'Rejected');
   }
 
+  Future<void> _preview(Rec x, Rec c, Rec? a, String approval) async {
+    final s = AppScope.read(context);
+    final review = s.isManager && x['status'] == 'scheduled';
+    final choice = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          '${a?['platform'] ?? 'Post'} · ${a?['account_name'] ?? ''} · '
+          '${fmtDate(x['scheduled_at'])} '
+          '${TimeOfDay.fromDateTime(fromEpoch(x['scheduled_at'])).format(ctx)}',
+        ),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ContentMedia(content: c),
+                const SizedBox(height: 12),
+                Text('Caption', style: Theme.of(ctx).textTheme.labelLarge),
+                SelectableText(
+                  '${x['caption'] ?? ''}'.isEmpty
+                      ? '(none)'
+                      : '${x['caption']}',
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Prompt: ${c['prompt']}',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          if (review && approval == 'pending')
+            OutlinedButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Reject'),
+            ),
+          if (review && approval != 'approved')
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Approve'),
+            ),
+        ],
+      ),
+    );
+    if (choice != null && mounted) await _review(x, choice);
+  }
+
   Future<void> _resubmit(Rec x) async {
     final caption = TextEditingController(text: '${x['caption'] ?? ''}');
     final ok = await showDialog<bool>(
@@ -251,13 +308,25 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final a = d.accounts
         .where((a) => a['id'] == x['social_account_id'])
         .firstOrNull;
-    final canEdit = s.isManager || x['created_by'] == s.userId;
     final approval = '${x['approval'] ?? 'approved'}';
+    // Once approved, only managers may change or remove a post.
+    final canEdit =
+        s.isManager || (x['created_by'] == s.userId && approval != 'approved');
     final open = !['publishing', 'posted'].contains(x['status']);
     final when = fromEpoch(x['scheduled_at']);
     return Card(
       child: ListTile(
-        leading: Icon(platformIcons[a?['platform']] ?? Icons.share),
+        onTap: c == null ? null : () => _preview(x, c, a, approval),
+        leading: SizedBox(
+          width: 56,
+          height: 56,
+          child: c == null || c['kind'] == 'text'
+              ? Icon(platformIcons[a?['platform']] ?? Icons.share)
+              : ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: ContentMedia(content: c, thumbnail: true),
+                ),
+        ),
         title: Text(
           '${showDate ? '${fmtDate(x['scheduled_at'])} ' : ''}'
           '${TimeOfDay.fromDateTime(when).format(context)} · '
@@ -267,8 +336,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${c?['kind'] ?? ''}: ${c?['prompt'] ?? 'deleted'}',
-              maxLines: 1,
+              c == null
+                  ? 'Content deleted'
+                  : c['kind'] == 'text'
+                  ? '${c['text_output'] ?? c['prompt']}'
+                  : '${c['kind']}: ${c['prompt']}',
+              maxLines: c?['kind'] == 'text' ? 3 : 1,
               overflow: TextOverflow.ellipsis,
             ),
             if ('${x['caption']}'.isNotEmpty) Text('Caption: ${x['caption']}'),

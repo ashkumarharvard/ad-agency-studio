@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/media_view.dart';
 
 /// Dialog to schedule a content item to a social account.
 Future<bool> showScheduleDialog(
@@ -149,6 +150,24 @@ Future<bool> showScheduleDialog(
                     findHelp = null;
                   }),
                 ),
+                if (contentId != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: SizedBox(
+                      height: 160,
+                      width: double.infinity,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: ContentMedia(
+                          key: ValueKey('preview-$contentId'),
+                          content: contents.firstWhere(
+                            (c) => c['id'] == contentId,
+                          ),
+                          thumbnail: true,
+                        ),
+                      ),
+                    ),
+                  ),
                 DropdownButtonFormField<int>(
                   key: ValueKey(contentId),
                   initialValue: accountId,
