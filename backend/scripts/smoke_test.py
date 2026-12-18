@@ -128,6 +128,7 @@ expect("invalid source rejected", create("contents", {"agency_id": int(agency), 
 # --- Schedules: users cannot fake publishing results ---
 s, sched = call("GET", "/api/records/v1/schedules", None, art)
 sid = sched["records"][0]["id"]
+expect("artist cannot create a posted schedule", create("schedules", {"agency_id": int(agency), "content_id": int(content), "social_account_id": int(social), "scheduled_at": 1900000000, "created_by": art["sub"], "status": "posted", "external_post_id": "fake"}, art)[0], False)
 expect("artist cannot mark post as posted", call("PATCH", f"/api/records/v1/schedules/{sid}", {"status": "posted"}, art)[0], False)
 expect("artist cannot set external post id", call("PATCH", f"/api/records/v1/schedules/{sid}", {"external_post_id": "x"}, art)[0], False)
 expect("artist reschedules post", call("PATCH", f"/api/records/v1/schedules/{sid}", {"scheduled_at": 1900000100}, art)[0], True)
