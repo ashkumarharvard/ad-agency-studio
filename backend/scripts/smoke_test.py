@@ -170,6 +170,10 @@ expect("manager approves post", call("PATCH", f"/api/records/v1/schedules/{aid}"
 s, row = call("GET", f"/api/records/v1/schedules/{aid}", None, art)
 expect("approval records reviewer and time", 200 if row["approval"] == "approved" and row["reviewed_at"] and row["review_note"] is None else 500, True)
 expect("artist cannot re-caption approved post", call("PATCH", f"/api/records/v1/schedules/{aid}", {"caption": "Sneaky"}, art)[0], False)
+s, uid = create("schedules", {"agency_id": int(agency), "content_id": int(up), "social_account_id": int(social), "scheduled_at": 1900000000, "created_by": art["sub"]}, art)
+call("PATCH", f"/api/records/v1/schedules/{uid}", {"approval": "approved", "reviewed_by": mgr["sub"]}, mgr)
+expect("artist edits approved content", call("PATCH", f"/api/records/v1/contents/{up}", {"text_output": "Swapped text"}, art)[0], True)
+expect("content edit sends post back for approval", 200 if call("GET", f"/api/records/v1/schedules/{uid}", None, art)[1]["approval"] == "pending" else 500, True)
 s, mid = create("schedules", {"agency_id": int(agency), "content_id": int(content), "social_account_id": int(social), "scheduled_at": 1900000000, "created_by": mgr["sub"]}, mgr)
 expect("manager schedule is approved", 200 if call("GET", f"/api/records/v1/schedules/{mid}", None, mgr)[1]["approval"] == "approved" else 500, True)
 
