@@ -59,63 +59,65 @@ class _AdminScreenState extends State<AdminScreen> {
           title: Text(agency == null ? 'Create agency' : 'Edit agency'),
           content: SizedBox(
             width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'Agency name'),
-                ),
-                TextField(
-                  controller: contactName,
-                  decoration: const InputDecoration(
-                    labelText: 'Contact name (optional)',
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: name,
+                    decoration: const InputDecoration(labelText: 'Agency name'),
                   ),
-                ),
-                TextField(
-                  controller: contactEmail,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'Contact email (optional)',
+                  TextField(
+                    controller: contactName,
+                    decoration: const InputDecoration(
+                      labelText: 'Contact name (optional)',
+                    ),
                   ),
-                ),
-                TextField(
-                  controller: contactPhone,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Contact phone (optional)',
+                  TextField(
+                    controller: contactEmail,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Contact email (optional)',
+                    ),
                   ),
-                ),
-                TextField(
-                  controller: fee,
-                  decoration: const InputDecoration(
-                    labelText: 'Monthly fee (USD)',
+                  TextField(
+                    controller: contactPhone,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Contact phone (optional)',
+                    ),
                   ),
-                ),
-                TextField(
-                  controller: link,
-                  decoration: const InputDecoration(
-                    labelText: 'Card payment link (e.g. Stripe Payment Link)',
+                  TextField(
+                    controller: fee,
+                    decoration: const InputDecoration(
+                      labelText: 'Monthly fee (USD)',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: status,
-                  decoration: const InputDecoration(
-                    labelText: 'Subscription status',
+                  TextField(
+                    controller: link,
+                    decoration: const InputDecoration(
+                      labelText: 'Card payment link (e.g. Stripe Payment Link)',
+                    ),
                   ),
-                  items: [
-                    for (final v in [
-                      'trial',
-                      'active',
-                      'past_due',
-                      'cancelled',
-                    ])
-                      DropdownMenuItem(value: v, child: Text(v)),
-                  ],
-                  onChanged: (v) => set(() => status = v!),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: status,
+                    decoration: const InputDecoration(
+                      labelText: 'Subscription status',
+                    ),
+                    items: [
+                      for (final v in [
+                        'trial',
+                        'active',
+                        'past_due',
+                        'cancelled',
+                      ])
+                        DropdownMenuItem(value: v, child: Text(v)),
+                    ],
+                    onChanged: (v) => set(() => status = v!),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
