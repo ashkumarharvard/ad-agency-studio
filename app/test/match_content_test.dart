@@ -26,5 +26,6 @@ void main() {
     expect(ids('#1 in town'), [12]);
     expect(ids('Content #12'), [12]);
     expect(ids('Content #9 in town'), isEmpty);
+    expect(ids('Freshdeals #1 intown'), [12]);
   });
 }

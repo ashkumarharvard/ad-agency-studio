@@ -250,10 +250,14 @@ List<Rec> matchContent(List<Rec> contents, String input) {
     final id = int.parse(ref.group(1) ?? ref.group(2)!);
     return contents.where((c) => c['id'] == id).toList();
   }
+  // Whitespace is ignored because single-line fields drop the line breaks of pasted text.
+  String squash(Object? v) =>
+      '${v ?? ''}'.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+  final needle = squash(q);
   return contents.where((c) {
-    final text = '${c['text_output'] ?? ''}'.trim().toLowerCase();
-    final hay = '${c['prompt'] ?? ''}\n$text'.toLowerCase();
-    return hay.contains(q) || (text.isNotEmpty && q.contains(text));
+    final text = squash(c['text_output']);
+    final hay = '${squash(c['prompt'])}\n$text';
+    return hay.contains(needle) || (text.isNotEmpty && needle.contains(text));
   }).toList();
 }
 
