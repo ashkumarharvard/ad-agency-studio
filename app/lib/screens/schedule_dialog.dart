@@ -58,10 +58,14 @@ Future<bool> showScheduleDialog(
 
   int? contentId = content?['id'];
   int? accountId = accountsFor(contentId).firstOrNull?['id'];
+  // The account the user picked is kept whenever it is eligible for the chosen content.
+  int? pickedAccountId;
   void choose(int? v) {
     contentId = v;
     final eligible = accountsFor(v);
-    if (!eligible.any((a) => a['id'] == accountId)) {
+    if (eligible.any((a) => a['id'] == pickedAccountId)) {
+      accountId = pickedAccountId;
+    } else if (!eligible.any((a) => a['id'] == accountId)) {
       accountId = eligible.firstOrNull?['id'];
     }
   }
@@ -72,14 +76,17 @@ Future<bool> showScheduleDialog(
     final m = matchContent(contents, v);
     if (v.trim().isEmpty) {
       findHelp = null;
-    } else if (m.isEmpty) {
-      findHelp = 'No matching content';
-    } else if (m.length == 1) {
+      return;
+    }
+    if (m.length == 1) {
       choose(m.first['id']);
       findHelp = 'Selected #${m.first['id']}';
-    } else {
-      findHelp = '${m.length} matches. Type more, or pick below.';
+      return;
     }
+    if (!m.any((c) => c['id'] == contentId)) choose(null);
+    findHelp = m.isEmpty
+        ? 'No matching content'
+        : '${m.length} matches. Type more, or pick below.';
   }
 
   final caption = TextEditingController();
@@ -166,7 +173,7 @@ Future<bool> showScheduleDialog(
                         ),
                       ),
                   ],
-                  onChanged: (v) => set(() => accountId = v),
+                  onChanged: (v) => set(() => accountId = pickedAccountId = v),
                 ),
                 TextField(
                   controller: caption,
