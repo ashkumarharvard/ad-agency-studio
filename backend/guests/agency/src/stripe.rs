@@ -7,6 +7,7 @@ use crate::net::hmac_verify;
 use crate::util::{R, exec, http_err, i, int, internal, now, rows, settings, txt};
 
 const TOLERANCE_SECS: i64 = 300;
+const MAX_EVENT_BYTES: u64 = 1024 * 1024;
 
 pub async fn webhook(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
   let header = req
@@ -14,6 +15,14 @@ pub async fn webhook(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
     .and_then(|h| h.to_str().ok())
     .unwrap_or_default()
     .to_string();
+  // Stripe events are small; refuse large unauthenticated bodies before reading them.
+  let length = req
+    .header("content-length")
+    .and_then(|h| h.to_str().ok())
+    .and_then(|h| h.parse::<u64>().ok());
+  if !matches!(length, Some(n) if n <= MAX_EVENT_BYTES) {
+    return Err(HttpError::status(StatusCode::PAYLOAD_TOO_LARGE));
+  }
   let body = req
     .body()
     .contents()
