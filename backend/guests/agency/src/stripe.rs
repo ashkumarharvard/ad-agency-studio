@@ -1,5 +1,6 @@
 //! Stripe webhook: confirms monthly agency fees automatically.
 use serde_json::{Value as Json, json};
+use trailbase_wasm::db::{Transaction, TxError, Value};
 use trailbase_wasm::http::{HttpError, Json as JsonResp, Request, StatusCode};
 
 use crate::net::hmac_verify;
@@ -123,40 +124,46 @@ async fn agency_for_customer(customer: &str) -> R<Option<i64>> {
 /// Marks the pending payment (or records a new one) paid and extends the subscription.
 /// Idempotent per Stripe object id, since Stripe may deliver an event more than once.
 async fn mark_paid(agency_id: i64, period: &str, amount: f64, stripe_id: &str) -> R<()> {
-  let seen = rows(
-    "SELECT 1 FROM payments WHERE agency_id = ? AND reference = ? AND status = 'paid'",
-    vec![int(agency_id), txt(stripe_id)],
-  )
-  .await?;
+  // One transaction, so concurrent or retried deliveries credit exactly once.
+  let err = |e: TxError| format!("{e:?}");
+  let mut tx = Transaction::begin().map_err(err)?;
+  let seen = tx
+    .query(
+      "SELECT 1 FROM payments WHERE agency_id = ? AND reference = ? AND status = 'paid'",
+      &[int(agency_id), txt(stripe_id)],
+    )
+    .map_err(err)?;
   if !seen.is_empty() {
     return Ok(());
   }
-  let updated = exec(
-    "UPDATE payments SET status = 'paid', reference = ?4, \
-     amount = CASE WHEN ?3 > 0 THEN ?3 ELSE amount END \
-     WHERE id = (SELECT id FROM payments WHERE agency_id = ?1 AND period = ?2 AND status = 'pending' \
-     ORDER BY created DESC LIMIT 1)",
-    vec![int(agency_id), txt(period), trailbase_wasm::db::Value::Real(amount), txt(stripe_id)],
-  )
-  .await?;
+  let params = [int(agency_id), txt(period), Value::Real(amount), txt(stripe_id)];
+  let updated = tx
+    .execute(
+      "UPDATE payments SET status = 'paid', reference = ?4, \
+       amount = CASE WHEN ?3 > 0 THEN ?3 ELSE amount END \
+       WHERE id = (SELECT id FROM payments WHERE agency_id = ?1 AND period = ?2 AND status = 'pending' \
+       ORDER BY created DESC LIMIT 1)",
+      &params,
+    )
+    .map_err(err)?;
   if updated == 0 {
-    exec(
+    tx.execute(
       "INSERT INTO payments (agency_id, amount, period, status, reference, created_by) \
        SELECT a.id, CASE WHEN ?3 > 0 THEN ?3 ELSE a.monthly_fee END, ?2, 'paid', ?4, \
        COALESCE((SELECT user FROM members WHERE agency_id = a.id AND role = 'manager' ORDER BY id LIMIT 1), \
                 (SELECT id FROM _user WHERE admin = 1 LIMIT 1)) \
        FROM agencies a WHERE a.id = ?1",
-      vec![int(agency_id), txt(period), trailbase_wasm::db::Value::Real(amount), txt(stripe_id)],
+      &params,
     )
-    .await?;
+    .map_err(err)?;
   }
-  exec(
+  tx.execute(
     "UPDATE agencies SET subscription_status = 'active', \
      paid_until = MAX(COALESCE(paid_until, 0), unixepoch()) + 30 * 86400 WHERE id = ?",
-    vec![int(agency_id)],
+    &[int(agency_id)],
   )
-  .await?;
-  Ok(())
+  .map_err(err)?;
+  tx.commit().map_err(err)
 }
 
 /// Flags subscriptions unpaid for more than three days past their paid period.
