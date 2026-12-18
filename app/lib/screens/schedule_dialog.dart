@@ -91,7 +91,10 @@ Future<bool> showScheduleDialog(
                   ],
                   onChanged: (v) => set(() {
                     contentId = v;
-                    accountId = accountsFor(v).firstOrNull?['id'];
+                    final eligible = accountsFor(v);
+                    if (!eligible.any((a) => a['id'] == accountId)) {
+                      accountId = eligible.firstOrNull?['id'];
+                    }
                   }),
                 ),
                 DropdownButtonFormField<int>(
@@ -188,7 +191,9 @@ Future<bool> showScheduleDialog(
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: accountId == null || contentId == null
+                  ? null
+                  : () => Navigator.pop(ctx, true),
               child: const Text('Schedule'),
             ),
           ],
