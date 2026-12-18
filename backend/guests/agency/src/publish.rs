@@ -81,7 +81,8 @@ async fn publish_one(st: &Settings, id: i64) -> R<String> {
      COALESCE(a.external_id, ''), COALESCE(a.access_token, ''), a.id, COALESCE(a.refresh_token, ''), \
      COALESCE(a.token_expires, 0) \
      FROM schedules s JOIN contents c ON c.id = s.content_id \
-     JOIN social_accounts a ON a.id = s.social_account_id WHERE s.id = ?",
+     JOIN social_accounts a ON a.id = s.social_account_id \
+     WHERE s.id = ? AND c.agency_id = s.agency_id AND a.agency_id = s.agency_id",
     vec![int(id)],
   )
   .await?;
