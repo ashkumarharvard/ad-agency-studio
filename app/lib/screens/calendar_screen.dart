@@ -235,6 +235,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     if (ok != true || !mounted) return;
     await _update(x, {
       'approval': 'pending',
+      'status': 'scheduled',
       'caption': caption.text.trim(),
     }, 'Sent to a manager for approval');
   }
@@ -293,13 +294,17 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   ? 'awaiting approval'
                   : 'rejected',
             ),
-            if (s.isManager && open && approval != 'approved')
+            if (s.isManager &&
+                x['status'] == 'scheduled' &&
+                approval != 'approved')
               IconButton(
                 tooltip: 'Approve',
                 icon: const Icon(Icons.check_circle_outline),
                 onPressed: () => _review(x, true),
               ),
-            if (s.isManager && open && approval == 'pending')
+            if (s.isManager &&
+                x['status'] == 'scheduled' &&
+                approval == 'pending')
               IconButton(
                 tooltip: 'Reject',
                 icon: const Icon(Icons.block),
