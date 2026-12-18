@@ -27,8 +27,8 @@ class AdAgencyApp extends StatelessWidget {
       home: state.loading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : state.signedIn
-              ? const HomeShell()
-              : const LoginScreen(),
+          ? const HomeShell()
+          : const LoginScreen(),
     );
   }
 }

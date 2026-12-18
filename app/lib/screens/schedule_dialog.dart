@@ -4,30 +4,59 @@ import '../state/app_state.dart';
 import '../widgets/common.dart';
 
 /// Dialog to schedule a content item to a social account.
-Future<bool> showScheduleDialog(BuildContext context,
-    {Rec? content, DateTime? day}) async {
+Future<bool> showScheduleDialog(
+  BuildContext context, {
+  Rec? content,
+  DateTime? day,
+}) async {
   final s = AppScope.read(context);
   List<Rec> accounts;
   List<Rec> contents;
+  List<Rec> customers;
+  List<Rec> campaigns;
   try {
-    accounts = await s.listAll('social_accounts_view',
-        filters: s.agencyFilter(), order: ['platform']);
+    accounts = await s.listAll(
+      'social_accounts_view',
+      filters: s.agencyFilter(),
+      order: ['platform'],
+    );
+    customers = await s.listAll('customers', filters: s.agencyFilter());
+    campaigns = await s.listAll('campaigns', filters: s.agencyFilter());
     contents = content != null
         ? [content]
-        : await s.listAll('contents',
-            filters: s.agencyFilter(), order: ['-created']);
+        : await s.listAll(
+            'contents',
+            filters: s.agencyFilter(),
+            order: ['-created'],
+          );
   } catch (e) {
     if (context.mounted) showError(context, e);
     return false;
   }
   if (!context.mounted) return false;
   if (accounts.isEmpty) {
-    showError(context,
-        'No social accounts are enrolled. A manager can add them under Social accounts.');
+    showError(
+      context,
+      'No social accounts are enrolled. A manager can add them under Social accounts.',
+    );
     return false;
   }
+  String customerName(Object? id) =>
+      '${customers.where((c) => c['id'] == id).firstOrNull?['name'] ?? 'No customer'}';
+  // Campaign content may only be posted to its customer's accounts.
+  List<Rec> accountsFor(int? contentId) {
+    final c = contents.where((c) => c['id'] == contentId).firstOrNull;
+    final camp = campaigns
+        .where((x) => x['id'] == c?['campaign_id'])
+        .firstOrNull;
+    if (camp == null) return accounts;
+    return accounts
+        .where((a) => a['customer_id'] == camp['customer_id'])
+        .toList();
+  }
+
   int? contentId = content?['id'];
-  int accountId = accounts.first['id'];
+  int? accountId = accountsFor(contentId).firstOrNull?['id'];
   final caption = TextEditingController();
   final now = DateTime.now();
   var when = day != null
@@ -37,92 +66,142 @@ Future<bool> showScheduleDialog(BuildContext context,
 
   final ok = await showDialog<bool>(
     context: context,
-    builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
-      return AlertDialog(
-        title: const Text('Schedule post'),
-        content: SizedBox(
-          width: 480,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            DropdownButtonFormField<int>(
-              initialValue: contentId,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Content'),
-              items: [
-                for (final c in contents)
-                  DropdownMenuItem(
-                    value: c['id'] as int,
-                    child: Text('#${c['id']} ${c['kind']}: ${c['prompt']}',
-                        overflow: TextOverflow.ellipsis),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) {
+        return AlertDialog(
+          title: const Text('Schedule post'),
+          content: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: contentId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Content'),
+                  items: [
+                    for (final c in contents)
+                      DropdownMenuItem(
+                        value: c['id'] as int,
+                        child: Text(
+                          '#${c['id']} ${c['kind']}: ${c['prompt']}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => set(() {
+                    contentId = v;
+                    accountId = accountsFor(v).firstOrNull?['id'];
+                  }),
+                ),
+                DropdownButtonFormField<int>(
+                  key: ValueKey(contentId),
+                  initialValue: accountId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: 'Social account',
+                    helperText: accountsFor(contentId).isEmpty
+                        ? 'This campaign\'s customer has no social accounts yet.'
+                        : null,
                   ),
+                  items: [
+                    for (final a in accountsFor(contentId))
+                      DropdownMenuItem(
+                        value: a['id'] as int,
+                        child: Row(
+                          children: [
+                            Icon(platformIcons[a['platform']], size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${customerName(a['customer_id'])} · ${a['platform']} · ${a['account_name']}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => set(() => accountId = v),
+                ),
+                TextField(
+                  controller: caption,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Caption'),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    TextButton.icon(
+                      icon: const Icon(Icons.event),
+                      label: Text(fmtDate(toEpoch(when))),
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: ctx,
+                          initialDate: when,
+                          firstDate: DateTime(now.year, now.month, now.day),
+                          lastDate: DateTime(now.year + 2),
+                        );
+                        if (d != null) {
+                          set(
+                            () => when = DateTime(
+                              d.year,
+                              d.month,
+                              d.day,
+                              when.hour,
+                              when.minute,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.schedule),
+                      label: Text(TimeOfDay.fromDateTime(when).format(ctx)),
+                      onPressed: () async {
+                        final t = await showTimePicker(
+                          context: ctx,
+                          initialTime: TimeOfDay.fromDateTime(when),
+                        );
+                        if (t != null) {
+                          set(
+                            () => when = DateTime(
+                              when.year,
+                              when.month,
+                              when.day,
+                              t.hour,
+                              t.minute,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
               ],
-              onChanged: (v) => set(() => contentId = v),
             ),
-            DropdownButtonFormField<int>(
-              initialValue: accountId,
-              decoration: const InputDecoration(labelText: 'Social account'),
-              items: [
-                for (final a in accounts)
-                  DropdownMenuItem(
-                    value: a['id'] as int,
-                    child: Row(children: [
-                      Icon(platformIcons[a['platform']], size: 18),
-                      const SizedBox(width: 8),
-                      Text('${a['platform']} · ${a['account_name']}'),
-                    ]),
-                  ),
-              ],
-              onChanged: (v) => set(() => accountId = v!),
-            ),
-            TextField(
-              controller: caption,
-              minLines: 2,
-              maxLines: 4,
-              decoration: const InputDecoration(labelText: 'Caption'),
-            ),
-            const SizedBox(height: 12),
-            Row(children: [
-              TextButton.icon(
-                icon: const Icon(Icons.event),
-                label: Text(fmtDate(toEpoch(when))),
-                onPressed: () async {
-                  final d = await showDatePicker(
-                      context: ctx,
-                      initialDate: when,
-                      firstDate: DateTime(now.year, now.month, now.day),
-                      lastDate: DateTime(now.year + 2));
-                  if (d != null) {
-                    set(() => when =
-                        DateTime(d.year, d.month, d.day, when.hour, when.minute));
-                  }
-                },
-              ),
-              TextButton.icon(
-                icon: const Icon(Icons.schedule),
-                label: Text(TimeOfDay.fromDateTime(when).format(ctx)),
-                onPressed: () async {
-                  final t = await showTimePicker(
-                      context: ctx, initialTime: TimeOfDay.fromDateTime(when));
-                  if (t != null) {
-                    set(() => when = DateTime(
-                        when.year, when.month, when.day, t.hour, t.minute));
-                  }
-                },
-              ),
-            ]),
-          ]),
-        ),
-        actions: [
-          TextButton(
+          ),
+          actions: [
+            TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
-          FilledButton(
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Schedule')),
-        ],
-      );
-    }),
+              child: const Text('Schedule'),
+            ),
+          ],
+        );
+      },
+    ),
   );
-  if (ok != true || contentId == null || !context.mounted) return false;
+  if (ok != true ||
+      contentId == null ||
+      accountId == null ||
+      !context.mounted) {
+    return false;
+  }
   final c = contents.firstWhere((c) => c['id'] == contentId);
   return guard(context, () async {
     await s.api('schedules').create({

@@ -38,8 +38,9 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _editAgency([Rec? agency]) async {
     final s = AppScope.read(context);
     final name = TextEditingController(text: agency?['name'] ?? '');
-    final fee =
-        TextEditingController(text: '${agency?['monthly_fee'] ?? 99.0}');
+    final fee = TextEditingController(
+      text: '${agency?['monthly_fee'] ?? 99.0}',
+    );
     final link = TextEditingController(text: agency?['payment_link'] ?? '');
     var status = '${agency?['subscription_status'] ?? 'trial'}';
     final ok = await showDialog<bool>(
@@ -49,38 +50,54 @@ class _AdminScreenState extends State<AdminScreen> {
           title: Text(agency == null ? 'Create agency' : 'Edit agency'),
           content: SizedBox(
             width: 420,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
                   controller: name,
-                  decoration: const InputDecoration(labelText: 'Agency name')),
-              TextField(
+                  decoration: const InputDecoration(labelText: 'Agency name'),
+                ),
+                TextField(
                   controller: fee,
-                  decoration:
-                      const InputDecoration(labelText: 'Monthly fee (USD)')),
-              TextField(
+                  decoration: const InputDecoration(
+                    labelText: 'Monthly fee (USD)',
+                  ),
+                ),
+                TextField(
                   controller: link,
                   decoration: const InputDecoration(
-                      labelText: 'Card payment link (e.g. Stripe Payment Link)')),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: status,
-                decoration:
-                    const InputDecoration(labelText: 'Subscription status'),
-                items: [
-                  for (final v in ['trial', 'active', 'past_due', 'cancelled'])
-                    DropdownMenuItem(value: v, child: Text(v)),
-                ],
-                onChanged: (v) => set(() => status = v!),
-              ),
-            ]),
+                    labelText: 'Card payment link (e.g. Stripe Payment Link)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: status,
+                  decoration: const InputDecoration(
+                    labelText: 'Subscription status',
+                  ),
+                  items: [
+                    for (final v in [
+                      'trial',
+                      'active',
+                      'past_due',
+                      'cancelled',
+                    ])
+                      DropdownMenuItem(value: v, child: Text(v)),
+                  ],
+                  onChanged: (v) => set(() => status = v!),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(c, false),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
-                onPressed: () => Navigator.pop(c, true),
-                child: const Text('Save')),
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Save'),
+            ),
           ],
         ),
       ),
@@ -114,60 +131,73 @@ class _AdminScreenState extends State<AdminScreen> {
           title: Text('Enroll manager for ${agency['name']}'),
           content: SizedBox(
             width: 420,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(
-                  controller: email,
-                  decoration:
-                      const InputDecoration(labelText: 'Manager email')),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: createAccount,
-                onChanged: (v) => set(() => createAccount = v!),
-                title: const Text('Create login with temporary password'),
-              ),
-              if (createAccount)
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 TextField(
+                  controller: email,
+                  decoration: const InputDecoration(labelText: 'Manager email'),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: createAccount,
+                  onChanged: (v) => set(() => createAccount = v!),
+                  title: const Text('Create login with temporary password'),
+                ),
+                if (createAccount)
+                  TextField(
                     controller: password,
                     decoration: const InputDecoration(
-                        labelText: 'Temporary password (min 8 chars)')),
-            ]),
+                      labelText: 'Temporary password (min 8 chars)',
+                    ),
+                  ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(c, false),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
-                onPressed: () => Navigator.pop(c, true),
-                child: const Text('Enroll')),
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Enroll'),
+            ),
           ],
         ),
       ),
     );
     if (ok != true || !mounted) return;
-    final done = await guard(context, () async {
-      if (createAccount) {
-        await s.adminCreateUser(email.text, password.text);
-      }
-      await s.api('invites').create({
-        'agency_id': agency['id'],
-        'email': email.text.trim(),
-        'role': 'manager',
-        'invited_by': s.userId,
-      });
-    }, success: 'Manager invited. They accept the invitation after signing in.');
+    final done = await guard(
+      context,
+      () async {
+        if (createAccount) {
+          await s.adminCreateUser(email.text, password.text);
+        }
+        await s.api('invites').create({
+          'agency_id': agency['id'],
+          'email': email.text.trim(),
+          'role': 'manager',
+          'invited_by': s.userId,
+        });
+      },
+      success: 'Manager invited. They accept the invitation after signing in.',
+    );
     if (done) _reload();
   }
 
   Future<void> _markPaid(Rec payment, Rec agency) async {
     final s = AppScope.read(context);
     final now = DateTime.now();
-    final paidUntil = agency['paid_until'] is int &&
+    final paidUntil =
+        agency['paid_until'] is int &&
             fromEpoch(agency['paid_until']).isAfter(now)
         ? fromEpoch(agency['paid_until'])
         : now;
     final done = await guard(context, () async {
-      await s.api('payments').update(
-          RecordId.integer(payment['id']), {'status': 'paid'});
+      await s.api('payments').update(RecordId.integer(payment['id']), {
+        'status': 'paid',
+      });
       await s.api('agencies').update(RecordId.integer(agency['id']), {
         'subscription_status': 'active',
         'paid_until': toEpoch(paidUntil.add(const Duration(days: 30))),
@@ -194,55 +224,77 @@ class _AdminScreenState extends State<AdminScreen> {
           if (d.agencies.isEmpty) {
             return const Center(child: Text('No agencies yet.'));
           }
-          return ListView(padding: const EdgeInsets.all(16), children: [
-            for (final a in d.agencies)
-              Card(
-                child: ExpansionTile(
-                  leading: const Icon(Icons.business),
-                  title: Text(a['name']),
-                  subtitle: Wrap(spacing: 8, children: [
-                    StatusChip('${a['subscription_status']}'),
-                    Text('${money(a['monthly_fee'])}/month'),
-                    Text('Paid until ${fmtDate(a['paid_until'])}'),
-                  ]),
-                  trailing: Wrap(children: [
-                    IconButton(
-                        tooltip: 'Edit agency',
-                        onPressed: () => _editAgency(a),
-                        icon: const Icon(Icons.edit_outlined)),
-                    TextButton.icon(
-                        onPressed: () => _enrollManager(a),
-                        icon: const Icon(Icons.person_add_alt),
-                        label: const Text('Enroll manager')),
-                  ]),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Members',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                    for (final m in d.members
-                        .where((m) => m['agency_id'] == a['id']))
-                      Text('${m['email']} (${m['role']})'),
-                    for (final i in d.invites.where((i) =>
-                        i['agency_id'] == a['id'] && i['accepted'] == 0))
-                      Text('${i['email']} (${i['role']}, invitation pending)'),
-                    const SizedBox(height: 12),
-                    const Text('Payments',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                    for (final p in d.payments
-                        .where((p) => p['agency_id'] == a['id']))
-                      Row(children: [
-                        Text('${p['period']}  ${money(p['amount'])}  '),
-                        StatusChip('${p['status']}'),
-                        if (p['status'] == 'pending')
-                          TextButton(
-                              onPressed: () => _markPaid(p, a),
-                              child: const Text('Mark paid')),
-                      ]),
-                  ],
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              for (final a in d.agencies)
+                Card(
+                  child: ExpansionTile(
+                    leading: const Icon(Icons.business),
+                    title: Text(a['name']),
+                    subtitle: Wrap(
+                      spacing: 8,
+                      children: [
+                        StatusChip('${a['subscription_status']}'),
+                        Text('${money(a['monthly_fee'])}/month'),
+                        Text('Paid until ${fmtDate(a['paid_until'])}'),
+                      ],
+                    ),
+                    trailing: Wrap(
+                      children: [
+                        IconButton(
+                          tooltip: 'Edit agency',
+                          onPressed: () => _editAgency(a),
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => _enrollManager(a),
+                          icon: const Icon(Icons.person_add_alt),
+                          label: const Text('Enroll manager'),
+                        ),
+                      ],
+                    ),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Members',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      for (final m in d.members.where(
+                        (m) => m['agency_id'] == a['id'],
+                      ))
+                        Text('${m['email']} (${m['role']})'),
+                      for (final i in d.invites.where(
+                        (i) => i['agency_id'] == a['id'] && i['accepted'] == 0,
+                      ))
+                        Text(
+                          '${i['email']} (${i['role']}, invitation pending)',
+                        ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Payments',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      for (final p in d.payments.where(
+                        (p) => p['agency_id'] == a['id'],
+                      ))
+                        Row(
+                          children: [
+                            Text('${p['period']}  ${money(p['amount'])}  '),
+                            StatusChip('${p['status']}'),
+                            if (p['status'] == 'pending')
+                              TextButton(
+                                onPressed: () => _markPaid(p, a),
+                                child: const Text('Mark paid'),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-          ]);
+            ],
+          );
         },
       ),
     );

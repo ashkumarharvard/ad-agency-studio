@@ -20,6 +20,10 @@ USAGE_LOCKED = ["agency_id", "campaign_id", "user", "user_email", "kind", "model
                 "completion_tokens", "total_tokens", "cost", "generation_id", "created"]
 
 
+def customer_of(customer, agency):
+    return f"EXISTS(SELECT 1 FROM customers cu WHERE cu.id = {customer} AND cu.agency_id = {agency})"
+
+
 def same_agency():
     return "(_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id)"
 
@@ -46,10 +50,17 @@ APIS = [
          update=("_ROW_.user = _USER_.id AND _REQ_.role IS NULL AND _REQ_.agency_id IS NULL"
                  " AND _REQ_.user IS NULL AND _REQ_.email IS NULL"),
          delete=f"{ADMIN} OR ({manager('_ROW_.agency_id')} AND _ROW_.role = 'artist')"),
-    dict(name="campaigns", table="campaigns", acl=["CREATE", "READ", "UPDATE", "DELETE"],
+    dict(name="customers", table="customers", acl=["CREATE", "READ", "UPDATE", "DELETE"],
          create=f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}",
          read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
          update=f"{manager('_ROW_.agency_id')} AND {same_agency()}",
+         delete=manager("_ROW_.agency_id")),
+    dict(name="campaigns", table="campaigns", acl=["CREATE", "READ", "UPDATE", "DELETE"],
+         create=(f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}"
+                 f" AND {customer_of('_REQ_.customer_id', '_REQ_.agency_id')}"),
+         read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
+         update=(f"{manager('_ROW_.agency_id')} AND {same_agency()} AND (_REQ_.customer_id IS NULL"
+                 f" OR {customer_of('_REQ_.customer_id', '_ROW_.agency_id')})"),
          delete=manager("_ROW_.agency_id")),
     dict(name="campaign_artists", table="campaign_artists", acl=["CREATE", "READ", "DELETE"],
          create=(f"{manager('_REQ_.agency_id')} AND EXISTS(SELECT 1 FROM campaigns c"
@@ -78,9 +89,11 @@ APIS = [
              " AND c.agency_id = _ROW_.agency_id)")),
     dict(name="social_accounts", table="social_accounts",
          acl=["CREATE", "READ", "UPDATE", "DELETE"],
-         create=f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}",
+         create=(f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}"
+                 f" AND {customer_of('_REQ_.customer_id', '_REQ_.agency_id')}"),
          read=manager("_ROW_.agency_id"),
-         update=f"{manager('_ROW_.agency_id')} AND {same_agency()}",
+         update=(f"{manager('_ROW_.agency_id')} AND {same_agency()} AND (_REQ_.customer_id IS NULL"
+                 f" OR {customer_of('_REQ_.customer_id', '_ROW_.agency_id')})"),
          delete=manager("_ROW_.agency_id")),
     dict(name="social_accounts_view", table="social_accounts_view", acl=["READ"],
          read=member("_ROW_.agency_id")),
@@ -90,6 +103,10 @@ APIS = [
                  " AND c.agency_id = _REQ_.agency_id)"
                  " AND EXISTS(SELECT 1 FROM social_accounts s WHERE s.id = _REQ_.social_account_id"
                  " AND s.agency_id = _REQ_.agency_id)"
+                 # Campaign content may only go to its customer's accounts.
+                 " AND NOT EXISTS(SELECT 1 FROM contents c JOIN campaigns cp ON cp.id = c.campaign_id"
+                 " JOIN social_accounts s ON s.id = _REQ_.social_account_id"
+                 " WHERE c.id = _REQ_.content_id AND cp.customer_id IS NOT s.customer_id)"
                  " AND (_REQ_.status IS NULL OR _REQ_.status = 'scheduled')"
                  " AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL"
                  " AND _REQ_.attempted_at IS NULL"),
@@ -99,7 +116,8 @@ APIS = [
                  f" AND {same_agency()} AND _ROW_.status NOT IN ('publishing', 'posted')"
                  " AND (_REQ_.status IS NULL OR _REQ_.status IN ('scheduled', 'cancelled'))"
                  " AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL"
-                 " AND _REQ_.attempted_at IS NULL"),
+                 " AND _REQ_.attempted_at IS NULL"
+                 " AND _REQ_.content_id IS NULL AND _REQ_.social_account_id IS NULL"),
          delete=f"_ROW_.created_by = _USER_.id OR {manager('_ROW_.agency_id')}"),
     dict(name="payments", table="payments", acl=["CREATE", "READ", "UPDATE", "DELETE"],
          create=(f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}"
@@ -112,8 +130,6 @@ APIS = [
     # Every signed-in user may read the approved model list; only admins edit it.
     dict(name="model_filters", table="model_filters", acl=["CREATE", "READ", "DELETE"],
          create=ADMIN, delete=ADMIN),
-    dict(name="agency_openrouter", table="agency_openrouter_view", acl=["READ"],
-         read=f"{member('_ROW_.id')} OR {ADMIN}"),
 ]
 
 RULES = {"create": "create_access_rule", "read": "read_access_rule",

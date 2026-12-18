@@ -27,10 +27,6 @@ class AppState extends ChangeNotifier {
   Rec? agency;
   bool loading = true;
 
-  /// Effective OpenRouter key of the active agency: its own key, else the platform key.
-  String? openRouterKey;
-  String keySource = '';
-
   /// Models approved by platform admins, per media type, for all agencies.
   Map<ContentKind, List<String>> approvedModels = {};
 
@@ -50,6 +46,12 @@ class AppState extends ChangeNotifier {
   int? get agencyId => agency?['id'] as int?;
   bool get signedIn => userId != null;
 
+  /// The active agency's own OpenRouter key, set by its manager in Settings.
+  String? get openRouterKey => agency?['openrouter_key'] as String?;
+
+  /// New agencies start with a fake key until the manager enters a real one.
+  bool get openRouterKeyIsPlaceholder => (openRouterKey ?? '').contains('FAKE');
+
   OpenRouterService? get openRouter {
     final key = openRouterKey;
     if (agency == null || key == null || key.isEmpty) return null;
@@ -66,22 +68,6 @@ class AppState extends ChangeNotifier {
         ],
     };
     notifyListeners();
-  }
-
-  Future<void> _loadAgencyKey() async {
-    final id = agencyId;
-    String? key;
-    var source = '';
-    if (id != null) {
-      try {
-        final r = await api('agency_openrouter').read(RecordId.integer(id));
-        key = r['openrouter_key'] as String?;
-        source = '${r['key_source'] ?? ''}';
-      } catch (_) {}
-    }
-    if (id != agencyId) return;
-    openRouterKey = key;
-    keySource = source;
   }
 
   RecordApi api(String name) => client.records(name);
@@ -141,7 +127,6 @@ class AppState extends ChangeNotifier {
     agencies = [];
     pendingInvites = [];
     agency = null;
-    openRouterKey = null;
     approvedModels = {};
     notifyListeners();
   }
@@ -178,7 +163,7 @@ class AppState extends ChangeNotifier {
     agency =
         selectable.where((a) => a['id'] == prevId).firstOrNull ??
         (isAdmin ? null : selectable.firstOrNull);
-    await Future.wait([loadApprovedModels(), _loadAgencyKey()]);
+    await loadApprovedModels();
     refreshTick++;
     notifyListeners();
   }
@@ -186,9 +171,7 @@ class AppState extends ChangeNotifier {
   void selectAgency(Rec? a) {
     agency = a;
     if (a != null) _prefs?.setInt('agency_id', a['id']);
-    openRouterKey = null;
     notifyListeners();
-    _loadAgencyKey().then((_) => notifyListeners());
   }
 
   Future<void> reloadAgency() async {
@@ -196,7 +179,6 @@ class AppState extends ChangeNotifier {
     agency = await api('agencies').read(RecordId.integer(agency!['id']));
     final i = agencies.indexWhere((a) => a['id'] == agency!['id']);
     if (i >= 0) agencies[i] = agency!;
-    await _loadAgencyKey();
     notifyListeners();
   }
 

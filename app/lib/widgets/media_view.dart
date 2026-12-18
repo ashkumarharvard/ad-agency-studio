@@ -11,8 +11,9 @@ final _cache = <int, Uint8List>{};
 
 Future<Uint8List> loadContentBytes(AppState s, Rec content) async {
   final id = content['id'] as int;
-  return _cache[id] ??=
-      Uint8List.fromList(await s.downloadFile('contents', id, 'file'));
+  return _cache[id] ??= Uint8List.fromList(
+    await s.downloadFile('contents', id, 'file'),
+  );
 }
 
 String contentMime(Rec c) {
@@ -25,7 +26,11 @@ String contentMime(Rec c) {
 class ContentMedia extends StatelessWidget {
   final Rec content;
   final bool thumbnail;
-  const ContentMedia({super.key, required this.content, this.thumbnail = false});
+  const ContentMedia({
+    super.key,
+    required this.content,
+    this.thumbnail = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -35,10 +40,12 @@ class ContentMedia extends StatelessWidget {
       return thumbnail
           ? Padding(
               padding: const EdgeInsets.all(12),
-              child: Text(text,
-                  maxLines: 6,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall),
+              child: Text(
+                text,
+                maxLines: 6,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             )
           : SelectableText(text);
     }
@@ -46,8 +53,11 @@ class ContentMedia extends StatelessWidget {
       return Container(
         color: Colors.black87,
         alignment: Alignment.center,
-        child: const Icon(Icons.play_circle_outline,
-            color: Colors.white, size: 48),
+        child: const Icon(
+          Icons.play_circle_outline,
+          color: Colors.white,
+          size: 48,
+        ),
       );
     }
     final s = AppScope.read(context);
@@ -55,9 +65,11 @@ class ContentMedia extends StatelessWidget {
       future: loadContentBytes(s, content),
       builder: (context, bytes) => kind == 'video'
           ? BytesVideo(bytes: bytes, mime: contentMime(content))
-          : Image.memory(bytes,
+          : Image.memory(
+              bytes,
               fit: thumbnail ? BoxFit.cover : BoxFit.contain,
-              width: double.infinity),
+              width: double.infinity,
+            ),
     );
   }
 }
@@ -84,11 +96,13 @@ class _BytesVideoState extends State<BytesVideo> {
       return;
     }
     _controller = VideoPlayerController.networkUrl(Uri.parse(url))
-      ..initialize().then((_) {
-        if (mounted) setState(() {});
-      }).catchError((Object e) {
-        if (mounted) setState(() => _error = e);
-      });
+      ..initialize()
+          .then((_) {
+            if (mounted) setState(() {});
+          })
+          .catchError((Object e) {
+            if (mounted) setState(() => _error = e);
+          });
   }
 
   @override
@@ -103,19 +117,24 @@ class _BytesVideoState extends State<BytesVideo> {
     final c = _controller!;
     if (!c.value.isInitialized) {
       return const SizedBox(
-          height: 200, child: Center(child: CircularProgressIndicator()));
+        height: 200,
+        child: Center(child: CircularProgressIndicator()),
+      );
     }
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-      VideoProgressIndicator(c, allowScrubbing: true),
-      ValueListenableBuilder(
-        valueListenable: c,
-        builder: (context, v, _) => IconButton(
-          tooltip: v.isPlaying ? 'Pause' : 'Play',
-          icon: Icon(v.isPlaying ? Icons.pause : Icons.play_arrow),
-          onPressed: () => v.isPlaying ? c.pause() : c.play(),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
+        VideoProgressIndicator(c, allowScrubbing: true),
+        ValueListenableBuilder(
+          valueListenable: c,
+          builder: (context, v, _) => IconButton(
+            tooltip: v.isPlaying ? 'Pause' : 'Play',
+            icon: Icon(v.isPlaying ? Icons.pause : Icons.play_arrow),
+            onPressed: () => v.isPlaying ? c.pause() : c.play(),
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 }

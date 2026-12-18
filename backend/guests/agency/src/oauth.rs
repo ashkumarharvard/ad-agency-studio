@@ -41,10 +41,13 @@ pub async fn start(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
   let body: Json = serde_json::from_slice(
     req.body().contents().await.map_err(|_| HttpError::status(StatusCode::BAD_REQUEST))?,
   )
-  .map_err(|_| http_err(StatusCode::BAD_REQUEST, "expected JSON body {\"agency_id\": <id>}"))?;
+  .map_err(|_| http_err(StatusCode::BAD_REQUEST, "expected JSON body {\"agency_id\": <id>, \"customer_id\": <id>}"))?;
   let agency_id = body["agency_id"]
     .as_i64()
     .ok_or_else(|| http_err(StatusCode::BAD_REQUEST, "agency_id is required"))?;
+  let customer_id = body["customer_id"]
+    .as_i64()
+    .ok_or_else(|| http_err(StatusCode::BAD_REQUEST, "customer_id is required"))?;
   let is_manager = rows(
     "SELECT 1 FROM members WHERE user = ? AND agency_id = ? AND role = 'manager'",
     vec![Value::Blob(uid.clone()), int(agency_id)],
@@ -53,6 +56,15 @@ pub async fn start(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
   .map_err(internal)?;
   if is_manager.is_empty() {
     return Err(http_err(StatusCode::FORBIDDEN, "only agency managers can connect accounts"));
+  }
+  let is_customer = rows(
+    "SELECT 1 FROM customers WHERE id = ? AND agency_id = ?",
+    vec![int(customer_id), int(agency_id)],
+  )
+  .await
+  .map_err(internal)?;
+  if is_customer.is_empty() {
+    return Err(http_err(StatusCode::BAD_REQUEST, "unknown customer for this agency"));
   }
 
   let st = settings().await.map_err(internal)?;
@@ -104,8 +116,9 @@ pub async fn start(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
     .await
     .map_err(internal)?;
   exec(
-    "INSERT INTO oauth_states (state, agency_id, user, platform, code_verifier) VALUES (?, ?, ?, ?, ?)",
-    vec![txt(state), int(agency_id), Value::Blob(uid), txt(flow), txt(verifier)],
+    "INSERT INTO oauth_states (state, agency_id, customer_id, user, platform, code_verifier) \
+     VALUES (?, ?, ?, ?, ?, ?)",
+    vec![txt(state), int(agency_id), int(customer_id), Value::Blob(uid), txt(flow), txt(verifier)],
   )
   .await
   .map_err(internal)?;
@@ -132,7 +145,7 @@ async fn callback_inner(req: Request, st: R<Settings>) -> R<String> {
   let state = req.query_param("state").ok_or("missing state")?;
   let r = rows(
     "DELETE FROM oauth_states WHERE state = ? AND platform = ? AND created >= unixepoch() - ? \
-     RETURNING agency_id, user, code_verifier",
+     RETURNING agency_id, user, code_verifier, customer_id",
     vec![txt(state), txt(flow), int(STATE_TTL)],
   )
   .await?;
@@ -150,19 +163,37 @@ async fn callback_inner(req: Request, st: R<Settings>) -> R<String> {
   if still_manager.is_empty() {
     return Err("Only agency managers can connect accounts.".into());
   }
+  // The customer may have been deleted while the provider login was open.
+  let customer_id = i(r.get(3));
+  let customer = rows(
+    "SELECT 1 FROM customers WHERE id = ? AND agency_id = ?",
+    vec![int(customer_id), int(agency_id)],
+  )
+  .await?;
+  if customer.is_empty() {
+    return Err("This customer no longer exists.".into());
+  }
+  let owner = Owner { agency_id, customer_id, user };
   let redirect = redirect_uri(&st, flow);
   if flow == "facebook" {
-    facebook(&st, agency_id, user, &code, &redirect).await
+    facebook(&st, &owner, &code, &redirect).await
   } else {
     let verifier = match r.get(2) {
       Some(Value::Text(v)) => v.clone(),
       _ => String::new(),
     };
-    tiktok(&st, agency_id, user, &code, &redirect, &verifier).await
+    tiktok(&st, &owner, &code, &redirect, &verifier).await
   }
 }
 
-async fn facebook(st: &Settings, agency_id: i64, user: Vec<u8>, code: &str, redirect: &str) -> R<String> {
+/// Agency customer that connected accounts belong to, and the manager who connected them.
+struct Owner {
+  agency_id: i64,
+  customer_id: i64,
+  user: Vec<u8>,
+}
+
+async fn facebook(st: &Settings, owner: &Owner, code: &str, redirect: &str) -> R<String> {
   let url = url::Url::parse_with_params(
     &format!("{}/oauth/access_token", st.graph),
     &[
@@ -204,13 +235,13 @@ async fn facebook(st: &Settings, agency_id: i64, user: Vec<u8>, code: &str, redi
     if id.is_empty() || page_token.is_empty() {
       continue;
     }
-    upsert(agency_id, "facebook", &name, &id, &page_token, None, None, &user).await?;
+    upsert(owner, "facebook", &name, &id, &page_token, None, None).await?;
     fb += 1;
     let insta = &p["instagram_business_account"];
     let ig_id = str(&insta["id"]);
     if !ig_id.is_empty() {
       let ig_name = insta["username"].as_str().map(|u| format!("@{u}")).unwrap_or(name.clone());
-      upsert(agency_id, "instagram", &ig_name, &ig_id, &page_token, None, None, &user).await?;
+      upsert(owner, "instagram", &ig_name, &ig_id, &page_token, None, None).await?;
       ig += 1;
     }
   }
@@ -222,8 +253,7 @@ async fn facebook(st: &Settings, agency_id: i64, user: Vec<u8>, code: &str, redi
 
 async fn tiktok(
   st: &Settings,
-  agency_id: i64,
-  user: Vec<u8>,
+  owner: &Owner,
   code: &str,
   redirect: &str,
   verifier: &str,
@@ -257,7 +287,7 @@ async fn tiktok(
     .and_then(|v| v["data"]["user"]["display_name"].as_str())
     .unwrap_or("TikTok account")
     .to_string();
-  upsert(agency_id, "tiktok", &name, &open_id, token, Some(&refresh), Some(expires), &user).await?;
+  upsert(owner, "tiktok", &name, &open_id, token, Some(&refresh), Some(expires)).await?;
   Ok(format!("Connected TikTok account {name}."))
 }
 
@@ -265,22 +295,20 @@ fn str(v: &Json) -> String {
   v.as_str().map(str::to_string).unwrap_or_else(|| if v.is_null() { String::new() } else { v.to_string() })
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn upsert(
-  agency_id: i64,
+  owner: &Owner,
   platform: &str,
   name: &str,
   external_id: &str,
   token: &str,
   refresh: Option<&str>,
   expires: Option<i64>,
-  user: &[u8],
 ) -> R<()> {
   let refresh = refresh.map(txt).unwrap_or(Value::Null);
   let expires = expires.map(int).unwrap_or(Value::Null);
   let existing = rows(
-    "SELECT id FROM social_accounts WHERE agency_id = ? AND platform = ? AND external_id = ?",
-    vec![int(agency_id), txt(platform), txt(external_id)],
+    "SELECT id FROM social_accounts WHERE customer_id = ? AND platform = ? AND external_id = ?",
+    vec![int(owner.customer_id), txt(platform), txt(external_id)],
   )
   .await?;
   if let Some(r) = existing.first() {
@@ -292,17 +320,18 @@ async fn upsert(
     .await?;
   } else {
     exec(
-      "INSERT INTO social_accounts (agency_id, platform, account_name, external_id, access_token, \
-       refresh_token, token_expires, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO social_accounts (agency_id, customer_id, platform, account_name, external_id, \
+       access_token, refresh_token, token_expires, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       vec![
-        int(agency_id),
+        int(owner.agency_id),
+        int(owner.customer_id),
         txt(platform),
         txt(name),
         txt(external_id),
         txt(token),
         refresh,
         expires,
-        Value::Blob(user.to_vec()),
+        Value::Blob(owner.user.clone()),
       ],
     )
     .await?;

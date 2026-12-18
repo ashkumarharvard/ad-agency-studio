@@ -7,12 +7,6 @@ import '../widgets/common.dart';
 
 const _fields = [
   (
-    'openrouter_key',
-    'Shared OpenRouter API key',
-    'Used by agencies that have not set their own key.',
-    true,
-  ),
-  (
     'public_url',
     'Public URL of this deployment',
     'e.g. https://studio.example.com. Used for OAuth callbacks and Instagram media links.',
@@ -83,7 +77,6 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
     final base = _c['public_url']!.text.trim().isEmpty
         ? trailbaseUrl
         : _c['public_url']!.text.trim().replaceAll(RegExp(r'/$'), '');
-    final fake = _c['openrouter_key']!.text.contains('FAKE');
     return PageScaffold(
       title: 'Platform settings',
       child: FutureView<bool>(
@@ -97,16 +90,6 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (fake)
-                    Card(
-                      color: theme.colorScheme.errorContainer,
-                      child: const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text(
-                          'The shared OpenRouter key is a FAKE placeholder. Replace it with a real key from openrouter.ai/settings/keys before generating content.',
-                        ),
-                      ),
-                    ),
                   Text(
                     'TrailBase handlers: $_handlers',
                     style: theme.textTheme.bodySmall,

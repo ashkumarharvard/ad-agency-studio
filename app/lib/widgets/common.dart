@@ -3,8 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:trailbase/trailbase.dart';
 
 String money(num v) => NumberFormat.currency(
-        symbol: '\$', decimalDigits: v != 0 && v.abs() < 1 ? 4 : 2)
-    .format(v);
+  symbol: '\$',
+  decimalDigits: v != 0 && v.abs() < 1 ? 4 : 2,
+).format(v);
 
 String tokens(num v) => NumberFormat.decimalPattern().format(v);
 
@@ -29,10 +30,12 @@ String errorText(Object e) {
 }
 
 void showError(BuildContext context, Object e) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text(errorText(e)),
-    backgroundColor: Theme.of(context).colorScheme.error,
-  ));
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(errorText(e)),
+      backgroundColor: Theme.of(context).colorScheme.error,
+    ),
+  );
 }
 
 void showInfo(BuildContext context, String msg) {
@@ -40,8 +43,11 @@ void showInfo(BuildContext context, String msg) {
 }
 
 /// Runs [action], reporting errors in a snackbar. Returns true on success.
-Future<bool> guard(BuildContext context, Future<void> Function() action,
-    {String? success}) async {
+Future<bool> guard(
+  BuildContext context,
+  Future<void> Function() action, {
+  String? success,
+}) async {
   try {
     await action();
     if (success != null && context.mounted) showInfo(context, success);
@@ -57,8 +63,12 @@ class FutureView<T> extends StatelessWidget {
   final Widget Function(BuildContext, T) builder;
   final VoidCallback? onRetry;
 
-  const FutureView(
-      {super.key, required this.future, required this.builder, this.onRetry});
+  const FutureView({
+    super.key,
+    required this.future,
+    required this.builder,
+    this.onRetry,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -67,11 +77,14 @@ class FutureView<T> extends StatelessWidget {
       builder: (context, snap) {
         if (snap.hasError) {
           return Center(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(errorText(snap.error!)),
-              if (onRetry != null)
-                TextButton(onPressed: onRetry, child: const Text('Retry')),
-            ]),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(errorText(snap.error!)),
+                if (onRetry != null)
+                  TextButton(onPressed: onRetry, child: const Text('Retry')),
+              ],
+            ),
           );
         }
         if (!snap.hasData) {
@@ -101,19 +114,26 @@ class PageScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       floatingActionButton: floating,
-      body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-          child: Row(children: [
-            Expanded(
-              child: Text(title,
-                  style: Theme.of(context).textTheme.headlineSmall),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+                ...actions,
+              ],
             ),
-            ...actions,
-          ]),
-        ),
-        Expanded(child: child),
-      ]),
+          ),
+          Expanded(child: child),
+        ],
+      ),
     );
   }
 }
@@ -123,22 +143,32 @@ class StatCard extends StatelessWidget {
   final String value;
   final IconData icon;
 
-  const StatCard(
-      {super.key, required this.label, required this.value, required this.icon});
+  const StatCard({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 12),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: Theme.of(context).textTheme.labelMedium),
-            Text(value, style: Theme.of(context).textTheme.titleLarge),
-          ]),
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: Theme.of(context).textTheme.labelMedium),
+                Text(value, style: Theme.of(context).textTheme.titleLarge),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -176,11 +206,13 @@ Future<bool> confirm(BuildContext context, String message) async {
       content: Text(message),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(c, false),
+          child: const Text('Cancel'),
+        ),
         FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Confirm')),
+          onPressed: () => Navigator.pop(c, true),
+          child: const Text('Confirm'),
+        ),
       ],
     ),
   );

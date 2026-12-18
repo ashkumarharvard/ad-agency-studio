@@ -10,6 +10,7 @@ import 'invites_screen.dart';
 import 'library_screen.dart';
 import 'models_screen.dart';
 import 'platform_settings_screen.dart';
+import 'customers_screen.dart';
 import 'settings_screen.dart';
 import 'social_screen.dart';
 import 'team_screen.dart';
@@ -55,6 +56,11 @@ class _HomeShellState extends State<HomeShell> {
           'Library',
           Icons.photo_library_outlined,
           () => const LibraryScreen(),
+        ),
+        _Dest(
+          'Customers',
+          Icons.storefront_outlined,
+          () => const CustomersScreen(),
         ),
         _Dest(
           'Campaigns',

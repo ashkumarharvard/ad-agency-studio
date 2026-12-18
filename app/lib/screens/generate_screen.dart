@@ -278,13 +278,15 @@ class _GenerateScreenState extends State<GenerateScreen> {
     final form = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (s.openRouter == null)
+        if (s.openRouter == null || s.openRouterKeyIsPlaceholder)
           Card(
             color: theme.colorScheme.errorContainer,
-            child: const Padding(
-              padding: EdgeInsets.all(12),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
               child: Text(
-                'No OpenRouter API key is configured. A manager can add one in Settings, or the platform admin can set a shared key.',
+                s.openRouter == null
+                    ? 'This agency has no OpenRouter API key. A manager can add one in Settings.'
+                    : 'This agency still uses the FAKE placeholder OpenRouter key. A manager must replace it in Settings.',
               ),
             ),
           ),

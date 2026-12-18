@@ -3,8 +3,10 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
-String? bytesToObjectUrl(Uint8List bytes, String mime) => web.URL.createObjectURL(
-    web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: mime)));
+String? bytesToObjectUrl(Uint8List bytes, String mime) =>
+    web.URL.createObjectURL(
+      web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: mime)),
+    );
 
 void downloadBytes(Uint8List bytes, String filename, String mime) {
   final url = bytesToObjectUrl(bytes, mime)!;

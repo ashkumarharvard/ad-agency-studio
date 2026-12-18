@@ -58,12 +58,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (_key.text.contains('FAKE'))
+                  Card(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    child: const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text(
+                        'This agency still uses the FAKE placeholder OpenRouter key. Replace it with your agency\'s key from openrouter.ai/settings/keys before generating content.',
+                      ),
+                    ),
+                  ),
                 TextField(
                   controller: _key,
+                  onChanged: (_) => setState(() {}),
                   obscureText: !_showKey,
                   decoration: InputDecoration(
                     labelText: 'OpenRouter API key',
-                    helperText: 'Used by every member of this agency for generation. Leave empty to use the platform\'s shared key. Set a spend limit on the key in OpenRouter.',
+                    helperText: 'Used by every member of this agency for generation. Each agency uses its own key. Set a spend limit on the key in OpenRouter.',
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       icon: Icon(

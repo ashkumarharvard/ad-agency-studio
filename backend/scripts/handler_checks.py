@@ -66,9 +66,11 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     s, a = call("GET", f"/api/records/v1/agencies/{agency}", None, mgr)
     expect("renewal extends subscription", 200 if a["paid_until"] >= paid_until + 29 * 86400 else 500, True)
 
-    # OAuth "Connect account".
-    expect("artist cannot start oauth", call("POST", "/api/agency/oauth/facebook/start", {"agency_id": agency}, art)[0], False)
-    s, b = call("POST", "/api/agency/oauth/facebook/start", {"agency_id": agency}, mgr)
+    # OAuth "Connect account" for an agency customer.
+    cust = call("GET", f"/api/records/v1/customers?filter[agency_id]={agency}&filter[name]=Acme", None, mgr)[1]["records"][0]["id"]
+    expect("oauth needs a customer", call("POST", "/api/agency/oauth/facebook/start", {"agency_id": agency}, mgr)[0], False)
+    expect("artist cannot start oauth", call("POST", "/api/agency/oauth/facebook/start", {"agency_id": agency, "customer_id": cust}, art)[0], False)
+    s, b = call("POST", "/api/agency/oauth/facebook/start", {"agency_id": agency, "customer_id": cust}, mgr)
     expect("manager starts facebook oauth", s, True)
     q = urllib.parse.parse_qs(urllib.parse.urlparse(b["url"]).query) if s == 200 else {}
     expect("facebook dialog URL has state and redirect", 200 if q.get("state") and q["redirect_uri"][0] == f"{base}/api/agency/oauth/facebook/callback" else 500, True)
@@ -79,7 +81,7 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     expect("two social accounts added", 200 if count("social_accounts", mgr) == before + 2 else 500, True)
     s, html = raw("GET", cb)
     expect("oauth state cannot be reused", 200 if b"expired" in html else 500, True)
-    s, b = call("POST", "/api/agency/oauth/tiktok/start", {"agency_id": agency}, mgr)
+    s, b = call("POST", "/api/agency/oauth/tiktok/start", {"agency_id": agency, "customer_id": cust}, mgr)
     q = urllib.parse.parse_qs(urllib.parse.urlparse(b["url"]).query)
     state = q["state"][0]
     expect("tiktok authorize url uses PKCE", 200 if q.get("code_challenge_method") == ["S256"] and len(q.get("code_challenge", [""])[0]) == 64 else 500, True)

@@ -46,12 +46,21 @@ record_apis: [
     delete_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR (EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') AND _ROW_.role = 'artist')"
   },
   {
-    name: "campaigns"
-    table_name: "campaigns"
+    name: "customers"
+    table_name: "customers"
     acl_authenticated: [CREATE, READ, UPDATE, DELETE]
     create_access_rule: "_REQ_.created_by = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id AND role = 'manager')"
     read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id)"
     update_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id)"
+    delete_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
+  },
+  {
+    name: "campaigns"
+    table_name: "campaigns"
+    acl_authenticated: [CREATE, READ, UPDATE, DELETE]
+    create_access_rule: "_REQ_.created_by = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id AND role = 'manager') AND EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _REQ_.agency_id)"
+    read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id)"
+    update_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id) AND (_REQ_.customer_id IS NULL OR EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _ROW_.agency_id))"
     delete_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
   },
   {
@@ -83,9 +92,9 @@ record_apis: [
     name: "social_accounts"
     table_name: "social_accounts"
     acl_authenticated: [CREATE, READ, UPDATE, DELETE]
-    create_access_rule: "_REQ_.created_by = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id AND role = 'manager')"
+    create_access_rule: "_REQ_.created_by = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id AND role = 'manager') AND EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _REQ_.agency_id)"
     read_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
-    update_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id)"
+    update_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id) AND (_REQ_.customer_id IS NULL OR EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _ROW_.agency_id))"
     delete_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
   },
   {
@@ -98,9 +107,9 @@ record_apis: [
     name: "schedules"
     table_name: "schedules"
     acl_authenticated: [CREATE, READ, UPDATE, DELETE]
-    create_access_rule: "_REQ_.created_by = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id) AND EXISTS(SELECT 1 FROM contents c WHERE c.id = _REQ_.content_id AND c.agency_id = _REQ_.agency_id) AND EXISTS(SELECT 1 FROM social_accounts s WHERE s.id = _REQ_.social_account_id AND s.agency_id = _REQ_.agency_id) AND (_REQ_.status IS NULL OR _REQ_.status = 'scheduled') AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL AND _REQ_.attempted_at IS NULL"
+    create_access_rule: "_REQ_.created_by = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id) AND EXISTS(SELECT 1 FROM contents c WHERE c.id = _REQ_.content_id AND c.agency_id = _REQ_.agency_id) AND EXISTS(SELECT 1 FROM social_accounts s WHERE s.id = _REQ_.social_account_id AND s.agency_id = _REQ_.agency_id) AND NOT EXISTS(SELECT 1 FROM contents c JOIN campaigns cp ON cp.id = c.campaign_id JOIN social_accounts s ON s.id = _REQ_.social_account_id WHERE c.id = _REQ_.content_id AND cp.customer_id IS NOT s.customer_id) AND (_REQ_.status IS NULL OR _REQ_.status = 'scheduled') AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL AND _REQ_.attempted_at IS NULL"
     read_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id)"
-    update_access_rule: "(_ROW_.created_by = _USER_.id OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')) AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id) AND _ROW_.status NOT IN ('publishing', 'posted') AND (_REQ_.status IS NULL OR _REQ_.status IN ('scheduled', 'cancelled')) AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL AND _REQ_.attempted_at IS NULL"
+    update_access_rule: "(_ROW_.created_by = _USER_.id OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')) AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id) AND _ROW_.status NOT IN ('publishing', 'posted') AND (_REQ_.status IS NULL OR _REQ_.status IN ('scheduled', 'cancelled')) AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL AND _REQ_.attempted_at IS NULL AND _REQ_.content_id IS NULL AND _REQ_.social_account_id IS NULL"
     delete_access_rule: "_ROW_.created_by = _USER_.id OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
   },
   {
@@ -125,11 +134,5 @@ record_apis: [
     acl_authenticated: [CREATE, READ, DELETE]
     create_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
     delete_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
-  },
-  {
-    name: "agency_openrouter"
-    table_name: "agency_openrouter_view"
-    acl_authenticated: [READ]
-    read_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.id) OR EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
   }
 ]

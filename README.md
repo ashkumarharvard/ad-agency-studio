@@ -8,8 +8,8 @@ all persistence, auth and role checks are TrailBase record APIs with SQL access 
 
 | Role | Can do |
 |------|--------|
-| Admin (TrailBase admin user) | Create agencies, enroll managers, set monthly fee / payment link, confirm payments, approve OpenRouter models for all agencies, platform settings (shared OpenRouter key, Stripe, Meta, TikTok) |
-| Manager | Enroll artists, campaigns + objectives + artist assignment, generate, view all usage/cost, social accounts, billing, OpenRouter key/credits |
+| Admin (TrailBase admin user) | Create agencies, enroll managers, set monthly fee / payment link, confirm payments, approve OpenRouter models for all agencies, platform settings (Stripe, Meta, TikTok, public URL) |
+| Manager | Enroll artists, agency customers, campaigns per customer + objectives + artist assignment, generate, view all usage/cost, social accounts per customer, billing, the agency's own OpenRouter key/credits |
 | Artist | Generate in assigned campaigns, shared library, own usage/cost only, schedule posts |
 
 ## Layout
@@ -46,16 +46,21 @@ cd ../app && flutter run -d web-server --web-port 8080 \
 
 ## OpenRouter key and models
 
-- **Fake key:** migration `U1797900000__handlers_models_uploads.sql` stores the placeholder
-  `sk-or-v1-FAKE-KEY-REPLACE-ME` in `platform_settings.openrouter_key`. Replace it in the app
-  (**Platform settings**, admin only) or with SQL:
-  `sqlite3 traildepot/data/main.db "UPDATE platform_settings SET openrouter_key='sk-or-v1-…' WHERE id=1"`.
-  A manager can set an agency-specific key in **Settings**; it takes priority over the shared key.
+- **Agency keys:** every agency uses its own OpenRouter key; there is no shared platform key.
+- **Fake key:** each agency starts with the placeholder `sk-or-v1-FAKE-KEY-REPLACE-ME` in
+  `agencies.openrouter_key` (migration `U1798100000__agency_customers.sql`). The agency's manager replaces it in
+  **Settings**, or with SQL:
+  `sqlite3 traildepot/data/main.db "UPDATE agencies SET openrouter_key='sk-or-v1-…' WHERE id=<agency id>"`.
 - **Model filter:** admins approve models per media type (text/image/video) on the **Models** page.
   The list applies to all agencies; the Generate dropdown shows only approved models for the selected type.
 - **Save on confirm:** generated results are only stored in the library after **Save to library**.
   Usage and cost are recorded for every generation, saved or not, because OpenRouter bills them.
 - **Uploads:** **Library → Upload** adds your own text, image or video (up to 100 MB).
+
+## Agency customers
+
+Managers add the agency's customers (brands) under **Customers**. Each campaign and each social account
+belongs to one customer, and content from a campaign can only be scheduled to that customer's accounts.
 
 ## Deploy to a remote Linux VM
 
@@ -159,9 +164,10 @@ admin UI (`https://studio.example.com/_/admin/`) and tick *admin*.
 
 ### 8. Configure the platform (in the app, as admin)
 
-1. **Platform settings:** replace the fake OpenRouter key, set *Public URL* to `https://studio.example.com`.
+1. **Platform settings:** set *Public URL* to `https://studio.example.com`.
 2. **Models:** approve the text, image and video models agencies may use.
-3. **Admin:** create agencies and enroll managers; managers then invite artists.
+3. **Admin:** create agencies and enroll managers. Each manager replaces the fake OpenRouter key in
+   **Settings**, adds customers, and invites artists.
 
 **Stripe (monthly fees):**
 1. Create a recurring Stripe Payment Link per agency and paste it in **Admin → Edit agency → Card payment link**.
@@ -177,13 +183,13 @@ admin UI (`https://studio.example.com/_/admin/`) and tick *admin*.
    `https://studio.example.com/api/agency/oauth/facebook/callback`.
 2. Request permissions `pages_show_list, pages_manage_posts, pages_read_engagement, business_management,
    instagram_basic, instagram_content_publish` (needs Meta app review for other users' pages).
-3. Paste the app ID and secret in **Platform settings**. Managers use **Social accounts → Connect Facebook & Instagram**;
-   every Page they manage and its linked Instagram business account are added.
+3. Paste the app ID and secret in **Platform settings**. Managers pick a customer in **Social accounts** and use
+   **Connect Facebook & Instagram**; every Page they manage and its linked Instagram business account are added to that customer.
 
 **TikTok:**
 1. Create a TikTok developer app with *Login Kit* and *Content Posting API*; redirect URI
    `https://studio.example.com/api/agency/oauth/tiktok/callback`; scopes `user.info.basic, video.publish, video.upload`.
-2. Paste the client key and secret in **Platform settings**. Managers use **Social accounts → Connect TikTok**.
+2. Paste the client key and secret in **Platform settings**. Managers pick a customer in **Social accounts** and use **Connect TikTok**.
    Until TikTok audits the app, posts are limited to private visibility.
 
 **Scheduled posting:** the `publish-due-posts` job runs every minute inside TrailBase and publishes due
@@ -208,7 +214,7 @@ Back up `/srv/ad-agency/traildepot/data` and `/srv/ad-agency/traildepot/uploads`
 
 ## Known limits
 
-- The effective OpenRouter key is readable by all agency members, because generation calls OpenRouter
+- An agency's OpenRouter key is readable by all its members, because generation calls OpenRouter
   from the browser (TrailBase handlers stop after 20 s, too short for image/video). Use keys with spend limits.
 - OpenRouter has no credit-purchase API; "Buy credits" opens OpenRouter's checkout.
 - Card fees use a Stripe Payment Link confirmed by the Stripe webhook; admins can still mark payments paid manually.
