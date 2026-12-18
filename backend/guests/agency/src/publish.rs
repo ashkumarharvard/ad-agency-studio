@@ -8,6 +8,8 @@ use wstd::http::Body;
 use crate::net::{self, hmac_hex, hmac_verify};
 use crate::util::{R, Settings, exec, http_err, i, int, internal, now, rows, s, settings, txt};
 
+const MB: usize = 1024 * 1024;
+
 pub async fn run_due() -> String {
   let _ = exec(
     "UPDATE schedules SET status = 'failed', error = 'Publishing did not finish; schedule it again' \
@@ -228,10 +230,13 @@ async fn tiktok(st: &Settings, p: &mut Post) -> R<String> {
   }
   let (bytes, _, _) = load_media(&p.file)?;
   let size = bytes.len();
+  // TikTok chunks must be 5-64 MB; the last chunk takes the remainder.
+  let chunk = if size <= 64 * MB { size } else { 32 * MB };
+  let chunks = (size / chunk).max(1);
   let init = json!({
     "post_info": { "title": message(p), "privacy_level": "SELF_ONLY" },
     "source_info": {
-      "source": "FILE_UPLOAD", "video_size": size, "chunk_size": size, "total_chunk_count": 1
+      "source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": chunks
     },
   });
   let v = net::send(
@@ -247,18 +252,22 @@ async fn tiktok(st: &Settings, p: &mut Post) -> R<String> {
   .json()?;
   let upload = v["data"]["upload_url"].as_str().ok_or("TikTok did not return an upload URL")?;
   let publish_id = v["data"]["publish_id"].as_str().unwrap_or_default().to_string();
-  let r = net::send(
-    Method::PUT,
-    upload,
-    &[
-      ("content-type", "video/mp4".into()),
-      ("content-range", format!("bytes 0-{}/{size}", size.saturating_sub(1))),
-    ],
-    bytes,
-  )
-  .await?;
-  if r.status >= 300 {
-    return Err(format!("TikTok upload failed (HTTP {})", r.status));
+  for n in 0..chunks {
+    let start = n * chunk;
+    let end = if n + 1 == chunks { size } else { start + chunk };
+    let r = net::send(
+      Method::PUT,
+      upload,
+      &[
+        ("content-type", "video/mp4".into()),
+        ("content-range", format!("bytes {start}-{}/{size}", end.saturating_sub(1))),
+      ],
+      bytes[start..end].to_vec(),
+    )
+    .await?;
+    if r.status >= 300 {
+      return Err(format!("TikTok upload failed (HTTP {})", r.status));
+    }
   }
   // TikTok processes the upload asynchronously; wait for the final status.
   for _ in 0..36 {
