@@ -1,0 +1,138 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../state/app_state.dart';
+import '../widgets/common.dart';
+
+/// Dialog to schedule a content item to a social account.
+Future<bool> showScheduleDialog(BuildContext context,
+    {Rec? content, DateTime? day}) async {
+  final s = AppScope.read(context);
+  List<Rec> accounts;
+  List<Rec> contents;
+  try {
+    accounts = await s.listAll('social_accounts_view',
+        filters: s.agencyFilter(), order: ['platform']);
+    contents = content != null
+        ? [content]
+        : await s.listAll('contents',
+            filters: s.agencyFilter(), order: ['-created']);
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+    return false;
+  }
+  if (!context.mounted) return false;
+  if (accounts.isEmpty) {
+    showError(context,
+        'No social accounts are enrolled. A manager can add them under Social accounts.');
+    return false;
+  }
+  int? contentId = content?['id'];
+  int accountId = accounts.first['id'];
+  final caption = TextEditingController();
+  final now = DateTime.now();
+  var when = day != null
+      ? DateTime(day.year, day.month, day.day, 10)
+      : now.add(const Duration(hours: 1));
+  if (when.isBefore(now)) when = now.add(const Duration(minutes: 5));
+
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+      return AlertDialog(
+        title: const Text('Schedule post'),
+        content: SizedBox(
+          width: 480,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownButtonFormField<int>(
+              initialValue: contentId,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Content'),
+              items: [
+                for (final c in contents)
+                  DropdownMenuItem(
+                    value: c['id'] as int,
+                    child: Text('#${c['id']} ${c['kind']}: ${c['prompt']}',
+                        overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (v) => set(() => contentId = v),
+            ),
+            DropdownButtonFormField<int>(
+              initialValue: accountId,
+              decoration: const InputDecoration(labelText: 'Social account'),
+              items: [
+                for (final a in accounts)
+                  DropdownMenuItem(
+                    value: a['id'] as int,
+                    child: Row(children: [
+                      Icon(platformIcons[a['platform']], size: 18),
+                      const SizedBox(width: 8),
+                      Text('${a['platform']} · ${a['account_name']}'),
+                    ]),
+                  ),
+              ],
+              onChanged: (v) => set(() => accountId = v!),
+            ),
+            TextField(
+              controller: caption,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(labelText: 'Caption'),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              TextButton.icon(
+                icon: const Icon(Icons.event),
+                label: Text(fmtDate(toEpoch(when))),
+                onPressed: () async {
+                  final d = await showDatePicker(
+                      context: ctx,
+                      initialDate: when,
+                      firstDate: DateTime(now.year, now.month, now.day),
+                      lastDate: DateTime(now.year + 2));
+                  if (d != null) {
+                    set(() => when =
+                        DateTime(d.year, d.month, d.day, when.hour, when.minute));
+                  }
+                },
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.schedule),
+                label: Text(TimeOfDay.fromDateTime(when).format(ctx)),
+                onPressed: () async {
+                  final t = await showTimePicker(
+                      context: ctx, initialTime: TimeOfDay.fromDateTime(when));
+                  if (t != null) {
+                    set(() => when = DateTime(
+                        when.year, when.month, when.day, t.hour, t.minute));
+                  }
+                },
+              ),
+            ]),
+          ]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Schedule')),
+        ],
+      );
+    }),
+  );
+  if (ok != true || contentId == null || !context.mounted) return false;
+  final c = contents.firstWhere((c) => c['id'] == contentId);
+  return guard(context, () async {
+    await s.api('schedules').create({
+      'agency_id': s.agencyId,
+      'content_id': contentId,
+      'social_account_id': accountId,
+      'campaign_id': c['campaign_id'],
+      'caption': caption.text.trim(),
+      'scheduled_at': toEpoch(when),
+      'created_by': s.userId,
+    });
+  }, success: 'Post scheduled');
+}

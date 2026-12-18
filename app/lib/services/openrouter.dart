@@ -1,0 +1,243 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+import '../config.dart';
+
+enum ContentKind { text, image, video }
+
+class OpenRouterModel {
+  final String id;
+  final String name;
+  final String pricing;
+
+  const OpenRouterModel(this.id, this.name, this.pricing);
+}
+
+class Usage {
+  final int promptTokens;
+  final int completionTokens;
+  final int totalTokens;
+  final double cost;
+  final String? generationId;
+
+  const Usage({
+    this.promptTokens = 0,
+    this.completionTokens = 0,
+    this.totalTokens = 0,
+    this.cost = 0,
+    this.generationId,
+  });
+
+  factory Usage.fromJson(Map<String, dynamic>? json, {String? generationId}) {
+    if (json == null) return Usage(generationId: generationId);
+    int asInt(Object? v) => v is num ? v.toInt() : 0;
+    return Usage(
+      promptTokens: asInt(json['prompt_tokens'] ?? json['input_tokens']),
+      completionTokens:
+          asInt(json['completion_tokens'] ?? json['output_tokens']),
+      totalTokens: asInt(json['total_tokens']),
+      cost: json['cost'] is num ? (json['cost'] as num).toDouble() : 0,
+      generationId: generationId,
+    );
+  }
+}
+
+class GenerationResult {
+  final String? text;
+  final Uint8List? bytes;
+  final String? mimeType;
+  final Usage usage;
+
+  const GenerationResult({
+    this.text,
+    this.bytes,
+    this.mimeType,
+    required this.usage,
+  });
+}
+
+class OpenRouterException implements Exception {
+  final String message;
+  const OpenRouterException(this.message);
+  @override
+  String toString() => message;
+}
+
+/// Calls OpenRouter directly from the app over HTTPS.
+class OpenRouterService {
+  final String apiKey;
+  final http.Client _http;
+
+  OpenRouterService(this.apiKey, {http.Client? client})
+      : _http = client ?? http.Client();
+
+  Map<String, String> get _headers => {
+        'Authorization': 'Bearer $apiKey',
+        'Content-Type': 'application/json',
+        'X-Title': 'Ad Agency Studio',
+      };
+
+  static Future<List<OpenRouterModel>> listModels(ContentKind kind,
+      {http.Client? client}) async {
+    final c = client ?? http.Client();
+    final path = switch (kind) {
+      ContentKind.text => '/models?output_modalities=text',
+      ContentKind.image => '/images/models',
+      ContentKind.video => '/videos/models',
+    };
+    final resp = await c.get(Uri.parse('$openRouterBase$path'));
+    if (resp.statusCode != 200) {
+      throw OpenRouterException('Failed to load models (${resp.statusCode})');
+    }
+    final data = (jsonDecode(resp.body)['data'] as List).cast<Map>();
+    return data.map((m) {
+      final pricing = m['pricing'];
+      String price = '';
+      if (pricing is Map && pricing['prompt'] != null) {
+        final p = double.tryParse('${pricing['prompt']}') ?? 0;
+        final c = double.tryParse('${pricing['completion']}') ?? 0;
+        price =
+            '\$${(p * 1e6).toStringAsFixed(2)} in / \$${(c * 1e6).toStringAsFixed(2)} out per 1M tokens';
+      }
+      return OpenRouterModel(
+          '${m['id']}', '${m['name'] ?? m['id']}', price);
+    }).toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+  }
+
+  Future<GenerationResult> generateText(String model, String prompt,
+      {String? system}) async {
+    final resp = await _http.post(
+      Uri.parse('$openRouterBase/chat/completions'),
+      headers: _headers,
+      body: jsonEncode({
+        'model': model,
+        'messages': [
+          if (system != null) {'role': 'system', 'content': system},
+          {'role': 'user', 'content': prompt},
+        ],
+        'usage': {'include': true},
+      }),
+    );
+    final body = _decode(resp);
+    final text = body['choices']?[0]?['message']?['content'];
+    return GenerationResult(
+      text: text is String ? text : jsonEncode(text),
+      usage: Usage.fromJson(body['usage'], generationId: body['id']),
+    );
+  }
+
+  Future<GenerationResult> generateImage(String model, String prompt) async {
+    final resp = await _http.post(
+      Uri.parse('$openRouterBase/images'),
+      headers: _headers,
+      body: jsonEncode({
+        'model': model,
+        'prompt': prompt,
+        'response_format': 'b64_json',
+      }),
+    );
+    final body = _decode(resp);
+    final image = (body['data'] as List).first as Map;
+    Uint8List bytes;
+    if (image['b64_json'] != null) {
+      bytes = base64Decode(image['b64_json']);
+    } else {
+      final dl = await _http.get(Uri.parse(image['url']));
+      bytes = dl.bodyBytes;
+    }
+    return GenerationResult(
+      bytes: bytes,
+      mimeType: image['media_type'] ?? 'image/png',
+      usage: Usage.fromJson(body['usage']),
+    );
+  }
+
+  /// Submits a video job, polls until completion and downloads the MP4.
+  Future<GenerationResult> generateVideo(
+    String model,
+    String prompt, {
+    int? duration,
+    String? aspectRatio,
+    String? resolution,
+    void Function(String status)? onProgress,
+    Duration pollInterval = const Duration(seconds: 10),
+    int maxPolls = 120,
+  }) async {
+    final submit = await _http.post(
+      Uri.parse('$openRouterBase/videos'),
+      headers: _headers,
+      body: jsonEncode({
+        'model': model,
+        'prompt': prompt,
+        if (duration != null) 'duration': duration,
+        if (aspectRatio != null) 'aspect_ratio': aspectRatio,
+        if (resolution != null) 'resolution': resolution,
+      }),
+    );
+    var job = _decode(submit);
+    final pollingUrl = job['polling_url'] as String;
+    for (var i = 0; i < maxPolls; i++) {
+      final status = job['status'];
+      onProgress?.call(
+          '$status${job['progress'] != null ? ' ${(job['progress'] as num).toStringAsFixed(0)}%' : ''}');
+      if (status == 'completed') break;
+      if (['failed', 'cancelled', 'expired'].contains(status)) {
+        throw OpenRouterException('Video generation $status: ${job['error']}');
+      }
+      await Future.delayed(pollInterval);
+      job = _decode(await _http.get(Uri.parse(pollingUrl), headers: _headers));
+    }
+    if (job['status'] != 'completed') {
+      throw const OpenRouterException('Video generation timed out');
+    }
+    final url = (job['unsigned_urls'] as List).first as String;
+    final dl = await _http.get(Uri.parse(url), headers: _headers);
+    if (dl.statusCode != 200) {
+      throw OpenRouterException('Video download failed (${dl.statusCode})');
+    }
+    return GenerationResult(
+      bytes: dl.bodyBytes,
+      mimeType: 'video/mp4',
+      usage: Usage.fromJson(job['usage'], generationId: job['generation_id']),
+    );
+  }
+
+  /// Key-scoped spend and limit. Works with any API key.
+  Future<Map<String, dynamic>> keyInfo() async {
+    final resp =
+        await _http.get(Uri.parse('$openRouterBase/key'), headers: _headers);
+    return _decode(resp)['data'] as Map<String, dynamic>;
+  }
+
+  /// Account balance. Requires a management or org-admin key; may return 403.
+  Future<({double total, double used})?> credits() async {
+    final resp = await _http.get(Uri.parse('$openRouterBase/credits'),
+        headers: _headers);
+    if (resp.statusCode != 200) return null;
+    final data = jsonDecode(resp.body)['data'];
+    return (
+      total: (data['total_credits'] as num).toDouble(),
+      used: (data['total_usage'] as num).toDouble(),
+    );
+  }
+
+  Map<String, dynamic> _decode(http.Response resp) {
+    Map<String, dynamic>? body;
+    try {
+      body = jsonDecode(resp.body) as Map<String, dynamic>;
+    } catch (_) {}
+    if (resp.statusCode < 200 || resp.statusCode >= 300 || body == null) {
+      final msg = body?['error'] is Map
+          ? body!['error']['message']
+          : resp.body.isEmpty
+              ? 'HTTP ${resp.statusCode}'
+              : resp.body;
+      throw OpenRouterException('OpenRouter error (${resp.statusCode}): $msg');
+    }
+    return body;
+  }
+}

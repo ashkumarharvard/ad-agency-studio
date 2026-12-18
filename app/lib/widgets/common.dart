@@ -1,0 +1,200 @@
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:trailbase/trailbase.dart';
+
+String money(num v) => NumberFormat.currency(
+        symbol: '\$', decimalDigits: v != 0 && v.abs() < 1 ? 4 : 2)
+    .format(v);
+
+String tokens(num v) => NumberFormat.decimalPattern().format(v);
+
+DateTime fromEpoch(int s) => DateTime.fromMillisecondsSinceEpoch(s * 1000);
+int toEpoch(DateTime d) => d.millisecondsSinceEpoch ~/ 1000;
+
+String fmtDateTime(int? s) =>
+    s == null ? '-' : DateFormat('yyyy-MM-dd HH:mm').format(fromEpoch(s));
+String fmtDate(int? s) =>
+    s == null ? '-' : DateFormat('yyyy-MM-dd').format(fromEpoch(s));
+
+int recordIdInt(RecordId id) => int.parse(id.toString());
+
+String errorText(Object e) {
+  if (e is HttpException) {
+    if (e.status == 403) return 'Permission denied';
+    if (e.status == 401) return 'Not authorized. Check email and password.';
+    final m = e.message;
+    return 'Request failed (${e.status})${m == null || m.isEmpty ? '' : ': $m'}';
+  }
+  return e.toString().replaceFirst('Exception: ', '');
+}
+
+void showError(BuildContext context, Object e) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    content: Text(errorText(e)),
+    backgroundColor: Theme.of(context).colorScheme.error,
+  ));
+}
+
+void showInfo(BuildContext context, String msg) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+}
+
+/// Runs [action], reporting errors in a snackbar. Returns true on success.
+Future<bool> guard(BuildContext context, Future<void> Function() action,
+    {String? success}) async {
+  try {
+    await action();
+    if (success != null && context.mounted) showInfo(context, success);
+    return true;
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+    return false;
+  }
+}
+
+class FutureView<T> extends StatelessWidget {
+  final Future<T> future;
+  final Widget Function(BuildContext, T) builder;
+  final VoidCallback? onRetry;
+
+  const FutureView(
+      {super.key, required this.future, required this.builder, this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<T>(
+      future: future,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(errorText(snap.error!)),
+              if (onRetry != null)
+                TextButton(onPressed: onRetry, child: const Text('Retry')),
+            ]),
+          );
+        }
+        if (!snap.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return builder(context, snap.data as T);
+      },
+    );
+  }
+}
+
+class PageScaffold extends StatelessWidget {
+  final String title;
+  final List<Widget> actions;
+  final Widget child;
+  final Widget? floating;
+
+  const PageScaffold({
+    super.key,
+    required this.title,
+    required this.child,
+    this.actions = const [],
+    this.floating,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      floatingActionButton: floating,
+      body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+          child: Row(children: [
+            Expanded(
+              child: Text(title,
+                  style: Theme.of(context).textTheme.headlineSmall),
+            ),
+            ...actions,
+          ]),
+        ),
+        Expanded(child: child),
+      ]),
+    );
+  }
+}
+
+class StatCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+
+  const StatCard(
+      {super.key, required this.label, required this.value, required this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 12),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: Theme.of(context).textTheme.labelMedium),
+            Text(value, style: Theme.of(context).textTheme.titleLarge),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+class StatusChip extends StatelessWidget {
+  final String label;
+  const StatusChip(this.label, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final color = switch (label) {
+      'active' || 'posted' || 'paid' || 'completed' => Colors.green,
+      'failed' || 'past_due' || 'cancelled' => cs.error,
+      'pending' || 'scheduled' || 'trial' => Colors.orange,
+      _ => cs.outline,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
+      ),
+      child: Text(label, style: TextStyle(color: color, fontSize: 12)),
+    );
+  }
+}
+
+Future<bool> confirm(BuildContext context, String message) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      content: Text(message),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel')),
+        FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Confirm')),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
+const kindIcons = {
+  'text': Icons.notes,
+  'image': Icons.image_outlined,
+  'video': Icons.movie_outlined,
+};
+
+const platformIcons = {
+  'facebook': Icons.facebook,
+  'instagram': Icons.camera_alt_outlined,
+  'tiktok': Icons.music_note,
+};

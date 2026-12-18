@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Local stand-in for the OpenRouter API, used for offline UI testing.
+
+Run the app with --dart-define=OPENROUTER_BASE=http://127.0.0.1:4010/api/v1
+"""
+import base64
+import json
+import struct
+import zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = 4010
+with open(__file__.replace("mock_openrouter.py", "sample.mp4"), "rb") as f:
+    SAMPLE_MP4 = f.read()
+JOBS = {}
+
+
+def png(r, g, b, size=256):
+    raw = b"".join(b"\x00" + bytes([r, g, b]) * size for _ in range(size))
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+MODELS = {
+    "text": [("openai/gpt-4o-mini", "OpenAI: GPT-4o-mini"), ("anthropic/claude-3.5-haiku", "Anthropic: Claude 3.5 Haiku")],
+    "image": [("google/gemini-2.5-flash-image", "Google: Nano Banana")],
+    "video": [("google/veo-3.1-fast", "Google: Veo 3.1 Fast")],
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, status, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_OPTIONS(self):
+        self._send(204, b"")
+
+    def _authorized(self):
+        if not self.headers.get("Authorization", "").startswith("Bearer sk-or-"):
+            self._send(401, {"error": {"code": 401, "message": "Invalid API key"}})
+            return False
+        return True
+
+    def do_GET(self):
+        p = self.path.split("?")[0]
+        if p in ("/api/v1/models", "/api/v1/images/models", "/api/v1/videos/models"):
+            kind = "image" if "image" in self.path else "video" if "video" in self.path else "text"
+            data = [{"id": i, "name": n, "pricing": {"prompt": "0.00000015", "completion": "0.0000006"}}
+                    for i, n in MODELS[kind]]
+            return self._send(200, {"data": data})
+        if not self._authorized():
+            return
+        if p == "/api/v1/key":
+            return self._send(200, {"data": {"label": "mock", "usage": 1.25, "limit": 10, "limit_remaining": 8.75}})
+        if p == "/api/v1/credits":
+            return self._send(200, {"data": {"total_credits": 25.0, "total_usage": 3.4}})
+        if p.startswith("/api/v1/videos/") and p.endswith("/content"):
+            return self._send(200, SAMPLE_MP4, "video/mp4")
+        if p.startswith("/api/v1/videos/"):
+            jid = p.rsplit("/", 1)[1]
+            JOBS[jid] = JOBS.get(jid, 0) + 1
+            if JOBS[jid] < 2:
+                return self._send(200, {"id": jid, "polling_url": self._url(p), "status": "in_progress", "progress": 50})
+            return self._send(200, {"id": jid, "polling_url": self._url(p), "status": "completed",
+                                    "generation_id": "gen-" + jid,
+                                    "unsigned_urls": [self._url(p + "/content")],
+                                    "usage": {"cost": 0.5}})
+        self._send(404, {"error": {"message": "not found"}})
+
+    def _url(self, path):
+        return f"http://{self.headers.get('Host', f'127.0.0.1:{PORT}')}{path}"
+
+    def do_POST(self):
+        if not self._authorized():
+            return
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        p = self.path.split("?")[0]
+        if p == "/api/v1/chat/completions":
+            prompt = body["messages"][-1]["content"]
+            system = next((m["content"] for m in body["messages"] if m["role"] == "system"), "")
+            text = f"[mock {body['model']}] Ad copy for: {prompt}\n\n{('Context used: ' + system) if system else ''}"
+            return self._send(200, {"id": "gen-text-1", "choices": [{"message": {"role": "assistant", "content": text}}],
+                                    "usage": {"prompt_tokens": 42, "completion_tokens": 128, "total_tokens": 170, "cost": 0.000123}})
+        if p == "/api/v1/images":
+            return self._send(200, {"data": [{"b64_json": base64.b64encode(png(80, 120, 220)).decode(),
+                                              "media_type": "image/png"}],
+                                    "usage": {"input_tokens": 20, "output_tokens": 1290, "total_tokens": 1310, "cost": 0.039}})
+        if p == "/api/v1/videos":
+            jid = f"gen-vid-{len(JOBS) + 1}"
+            JOBS[jid] = 0
+            return self._send(202, {"id": jid, "polling_url": self._url(f"/api/v1/videos/{jid}"), "status": "pending"})
+        self._send(404, {"error": {"message": "not found"}})
+
+
+if __name__ == "__main__":
+    print(f"Mock OpenRouter on http://127.0.0.1:{PORT}/api/v1")
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

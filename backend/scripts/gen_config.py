@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Generates traildepot/config.textproto with the record APIs and access rules."""
+import json
+import pathlib
+
+ADMIN = "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
+MY_EMAIL = "(SELECT email FROM _user WHERE id = _USER_.id)"
+
+
+def member(agency):
+    return f"EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = {agency})"
+
+
+def manager(agency):
+    return (f"EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = {agency}"
+            " AND role = 'manager')")
+
+
+def same_agency():
+    return "(_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id)"
+
+
+APIS = [
+    dict(name="me", table="me_view", acl=["READ"], read="_ROW_.id = _USER_.id"),
+    dict(name="agencies", table="agencies", acl=["CREATE", "READ", "UPDATE", "DELETE"],
+         create=ADMIN,
+         read=f"{ADMIN} OR {member('_ROW_.id')}",
+         update=(f"{ADMIN} OR ({manager('_ROW_.id')} AND _REQ_.subscription_status IS NULL"
+                 " AND _REQ_.paid_until IS NULL AND _REQ_.monthly_fee IS NULL)"),
+         delete=ADMIN),
+    dict(name="invites", table="invites", acl=["CREATE", "READ", "DELETE"],
+         create=(f"_REQ_.invited_by = _USER_.id AND (({ADMIN} AND _REQ_.role = 'manager')"
+                 f" OR ({manager('_REQ_.agency_id')} AND _REQ_.role = 'artist'))"),
+         read=f"{ADMIN} OR {manager('_ROW_.agency_id')} OR _ROW_.email = {MY_EMAIL}",
+         delete=f"{ADMIN} OR ({manager('_ROW_.agency_id')} AND _ROW_.role = 'artist')"),
+    dict(name="members", table="members", acl=["CREATE", "READ", "UPDATE", "DELETE"],
+         create=(f"_REQ_.user = _USER_.id AND _REQ_.email = {MY_EMAIL} AND EXISTS(SELECT 1 FROM invites"
+                 " WHERE invites.agency_id = _REQ_.agency_id AND invites.email = _REQ_.email"
+                 " AND invites.role = _REQ_.role AND invites.accepted = 0)"),
+         read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
+         update=("_ROW_.user = _USER_.id AND _REQ_.role IS NULL AND _REQ_.agency_id IS NULL"
+                 " AND _REQ_.user IS NULL AND _REQ_.email IS NULL"),
+         delete=f"{ADMIN} OR ({manager('_ROW_.agency_id')} AND _ROW_.role = 'artist')"),
+    dict(name="campaigns", table="campaigns", acl=["CREATE", "READ", "UPDATE", "DELETE"],
+         create=f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}",
+         read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
+         update=f"{manager('_ROW_.agency_id')} AND {same_agency()}",
+         delete=manager("_ROW_.agency_id")),
+    dict(name="campaign_artists", table="campaign_artists", acl=["CREATE", "READ", "DELETE"],
+         create=(f"{manager('_REQ_.agency_id')} AND EXISTS(SELECT 1 FROM campaigns c"
+                 " WHERE c.id = _REQ_.campaign_id AND c.agency_id = _REQ_.agency_id)"
+                 " AND EXISTS(SELECT 1 FROM members m WHERE m.user = _REQ_.user"
+                 " AND m.agency_id = _REQ_.agency_id)"),
+         read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
+         delete=manager("_ROW_.agency_id")),
+    dict(name="contents", table="contents", acl=["CREATE", "READ", "UPDATE", "DELETE"],
+         create=(f"_REQ_.user = _USER_.id AND {member('_REQ_.agency_id')} AND (_REQ_.campaign_id IS NULL"
+                 " OR EXISTS(SELECT 1 FROM campaigns c WHERE c.id = _REQ_.campaign_id"
+                 f" AND c.agency_id = _REQ_.agency_id AND ({manager('c.agency_id')}"
+                 " OR EXISTS(SELECT 1 FROM campaign_artists ca WHERE ca.campaign_id = c.id"
+                 " AND ca.user = _USER_.id))))"),
+         read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
+         update=(f"(_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}) AND {same_agency()}"
+                 " AND (_REQ_.user IS NULL OR _REQ_.user = _ROW_.user)"),
+         delete=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}"),
+    dict(name="usage_records", table="usage_records", acl=["CREATE", "READ"],
+         create=f"_REQ_.user = _USER_.id AND {member('_REQ_.agency_id')}",
+         read=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')} OR {ADMIN}"),
+    dict(name="social_accounts", table="social_accounts",
+         acl=["CREATE", "READ", "UPDATE", "DELETE"],
+         create=f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}",
+         read=manager("_ROW_.agency_id"),
+         update=f"{manager('_ROW_.agency_id')} AND {same_agency()}",
+         delete=manager("_ROW_.agency_id")),
+    dict(name="social_accounts_view", table="social_accounts_view", acl=["READ"],
+         read=member("_ROW_.agency_id")),
+    dict(name="schedules", table="schedules", acl=["CREATE", "READ", "UPDATE", "DELETE"],
+         create=(f"_REQ_.created_by = _USER_.id AND {member('_REQ_.agency_id')}"
+                 " AND EXISTS(SELECT 1 FROM contents c WHERE c.id = _REQ_.content_id"
+                 " AND c.agency_id = _REQ_.agency_id)"
+                 " AND EXISTS(SELECT 1 FROM social_accounts s WHERE s.id = _REQ_.social_account_id"
+                 " AND s.agency_id = _REQ_.agency_id)"),
+         read=member("_ROW_.agency_id"),
+         update=(f"(_ROW_.created_by = _USER_.id OR {manager('_ROW_.agency_id')})"
+                 f" AND {same_agency()}"),
+         delete=f"_ROW_.created_by = _USER_.id OR {manager('_ROW_.agency_id')}"),
+    dict(name="payments", table="payments", acl=["CREATE", "READ", "UPDATE", "DELETE"],
+         create=(f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}"
+                 " AND (_REQ_.status IS NULL OR _REQ_.status = 'pending')"),
+         read=f"{ADMIN} OR {manager('_ROW_.agency_id')}",
+         update=ADMIN,
+         delete=ADMIN),
+]
+
+RULES = {"create": "create_access_rule", "read": "read_access_rule",
+         "update": "update_access_rule", "delete": "delete_access_rule"}
+
+
+def render_api(api):
+    lines = ["  {", f'    name: "{api["name"]}"', f'    table_name: "{api["table"]}"',
+             f'    acl_authenticated: [{", ".join(api["acl"])}]']
+    for key, field in RULES.items():
+        if key in api:
+            lines.append(f"    {field}: {json.dumps(api[key])}")
+    lines.append("  }")
+    return "\n".join(lines)
+
+
+def main():
+    apis = ",\n".join(render_api(a) for a in APIS)
+    config = f"""# Generated by backend/scripts/gen_config.py. Edit the script, not this file.
+#
+# Schema: https://github.com/trailbaseio/trailbase/blob/main/crates/core/proto/config.proto
+email {{}}
+server {{
+  application_name: "Ad Agency Studio"
+  logs_retention_sec: 604800
+}}
+auth {{
+  auth_token_ttl_sec: 3600
+  refresh_token_ttl_sec: 2592000
+}}
+jobs {{}}
+record_apis: [
+{apis}
+]
+"""
+    out = pathlib.Path(__file__).resolve().parent.parent / "traildepot" / "config.textproto"
+    out.write_text(config)
+    print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

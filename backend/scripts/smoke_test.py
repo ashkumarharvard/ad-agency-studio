@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Exercises the record API access rules end to end against a seeded dev server."""
+import base64
+import json
+import sys
+import urllib.error
+import urllib.request
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:4000"
+PW = "devpassword123"
+failures = []
+
+
+def call(method, path, body=None, tok=None):
+    req = urllib.request.Request(BASE + path, method=method,
+                                 data=json.dumps(body).encode() if body is not None else None)
+    req.add_header("content-type", "application/json")
+    if tok:
+        req.add_header("authorization", f"Bearer {tok['auth_token']}")
+    try:
+        with urllib.request.urlopen(req) as r:
+            raw = r.read().decode(errors="replace")
+            return r.status, (json.loads(raw) if raw.startswith(("{", "[")) else raw)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def login(email):
+    s, t = call("POST", "/api/auth/v1/login", {"email": email, "password": PW})
+    assert s == 200, (email, s, t)
+    payload = t["auth_token"].split(".")[1]
+    t["sub"] = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
+    return t
+
+
+def expect(name, status, ok):
+    good = (200 <= status < 300) == ok
+    print(("PASS" if good else "FAIL"), name, status)
+    if not good:
+        failures.append(name)
+
+
+def create(api, rec, tok):
+    s, b = call("POST", f"/api/records/v1/{api}", rec, tok)
+    return s, (b["ids"][0] if isinstance(b, dict) and b.get("ids") else b)
+
+
+def count(api, tok, q=""):
+    s, b = call("GET", f"/api/records/v1/{api}?{q}", None, tok)
+    return len(b["records"]) if s == 200 else -1
+
+
+admin, mgr, art = login("admin@example.com"), login("manager@example.com"), login("artist@example.com")
+
+s, me = call("GET", "/api/records/v1/me", None, admin)
+expect("me returns own row with admin flag", s if me["records"][0]["admin"] == 1 and len(me["records"]) == 1 else 500, True)
+s, agency = create("agencies", {"name": "Acme Ads"}, admin)
+expect("admin creates agency", s, True)
+expect("manager cannot create agency", create("agencies", {"name": "X"}, mgr)[0], False)
+expect("manager cannot invite manager before membership", create("invites", {"agency_id": int(agency), "email": "artist@example.com", "role": "artist", "invited_by": mgr["sub"]}, mgr)[0], False)
+expect("admin invites manager", create("invites", {"agency_id": int(agency), "email": "manager@example.com", "role": "manager", "invited_by": admin["sub"]}, admin)[0], True)
+expect("artist cannot self-enroll without invite", create("members", {"agency_id": int(agency), "user": art["sub"], "role": "artist", "email": "artist@example.com"}, art)[0], False)
+expect("manager sees own invite", 200 if count("invites", mgr) == 1 else 500, True)
+expect("manager accepts invite", create("members", {"agency_id": int(agency), "user": mgr["sub"], "role": "manager", "email": "manager@example.com"}, mgr)[0], True)
+expect("manager invites artist", create("invites", {"agency_id": int(agency), "email": "artist@example.com", "role": "artist", "invited_by": mgr["sub"]}, mgr)[0], True)
+expect("artist cannot claim manager role", create("members", {"agency_id": int(agency), "user": art["sub"], "role": "manager", "email": "artist@example.com"}, art)[0], False)
+expect("artist accepts invite", create("members", {"agency_id": int(agency), "user": art["sub"], "role": "artist", "email": "artist@example.com"}, art)[0], True)
+expect("manager can set openrouter key", call("PATCH", f"/api/records/v1/agencies/{agency}", {"openrouter_key": "sk-test"}, mgr)[0], True)
+expect("manager cannot mark subscription active", call("PATCH", f"/api/records/v1/agencies/{agency}", {"subscription_status": "active"}, mgr)[0], False)
+expect("artist cannot update agency", call("PATCH", f"/api/records/v1/agencies/{agency}", {"name": "Hacked"}, art)[0], False)
+s, camp = create("campaigns", {"agency_id": int(agency), "name": "Spring", "objective": "Launch", "created_by": mgr["sub"]}, mgr)
+expect("manager creates campaign", s, True)
+expect("artist cannot create campaign", create("campaigns", {"agency_id": int(agency), "name": "Nope", "created_by": art["sub"]}, art)[0], False)
+expect("artist cannot post to unassigned campaign", create("contents", {"agency_id": int(agency), "campaign_id": int(camp), "user": art["sub"], "kind": "text", "model": "m", "prompt": "p"}, art)[0], False)
+expect("manager assigns artist", create("campaign_artists", {"agency_id": int(agency), "campaign_id": int(camp), "user": art["sub"]}, mgr)[0], True)
+s, content = create("contents", {"agency_id": int(agency), "campaign_id": int(camp), "user": art["sub"], "kind": "image", "model": "m", "prompt": "p", "file": {"filename": "a.png", "content_type": "image/png", "data": base64.b64encode(b"\x89PNG fake").decode()}}, art)
+expect("artist creates content with file in assigned campaign", s, True)
+expect("artist logs usage", create("usage_records", {"agency_id": int(agency), "content_id": int(content), "user": art["sub"], "kind": "image", "model": "m", "total_tokens": 10, "cost": 0.01}, art)[0], True)
+expect("manager logs usage", create("usage_records", {"agency_id": int(agency), "user": mgr["sub"], "kind": "text", "model": "m", "total_tokens": 5, "cost": 0.02}, mgr)[0], True)
+expect("artist cannot log usage as manager", create("usage_records", {"agency_id": int(agency), "user": mgr["sub"], "kind": "text", "model": "m"}, art)[0], False)
+expect("artist sees only own usage", 200 if count("usage_records", art) == 1 else 500, True)
+expect("manager sees all usage", 200 if count("usage_records", mgr) == 2 else 500, True)
+expect("manager sees shared content", 200 if count("contents", mgr) == 1 else 500, True)
+s, _ = call("GET", f"/api/records/v1/contents/{content}/file/file", None, mgr)
+expect("manager downloads artist file", s, True)
+s, social = create("social_accounts", {"agency_id": int(agency), "platform": "facebook", "account_name": "Acme Page", "access_token": "tok", "created_by": mgr["sub"]}, mgr)
+expect("manager enrolls social account", s, True)
+expect("artist cannot enroll social account", create("social_accounts", {"agency_id": int(agency), "platform": "tiktok", "account_name": "x", "created_by": art["sub"]}, art)[0], False)
+expect("artist cannot read social tokens", 200 if count("social_accounts", art) == 0 else 500, True)
+expect("artist sees social account names", 200 if count("social_accounts_view", art) == 1 else 500, True)
+expect("artist schedules post", create("schedules", {"agency_id": int(agency), "content_id": int(content), "social_account_id": int(social), "scheduled_at": 1900000000, "created_by": art["sub"]}, art)[0], True)
+expect("manager records payment", create("payments", {"agency_id": int(agency), "amount": 99.0, "period": "2026-12", "created_by": mgr["sub"]}, mgr)[0], True)
+expect("manager cannot self-mark paid", create("payments", {"agency_id": int(agency), "amount": 99.0, "period": "2027-01", "status": "paid", "created_by": mgr["sub"]}, mgr)[0], False)
+expect("artist cannot see payments", 200 if count("payments", art) == 0 else 500, True)
+s, other = create("agencies", {"name": "Other Co"}, admin)
+expect("manager cannot see other agency", 200 if count("agencies", mgr) == 1 else 500, True)
+expect("admin sees all agencies", 200 if count("agencies", admin) == 2 else 500, True)
+
+print(f"\n{len(failures)} failure(s)")
+sys.exit(1 if failures else 0)
