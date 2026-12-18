@@ -36,7 +36,7 @@ class _SocialScreenState extends State<SocialScreen> {
     final r = await Future.wait([
       s.listAll('customers', filters: s.agencyFilter(), order: ['name']),
       s.listAll(
-        'social_accounts',
+        'social_accounts_view',
         filters: s.agencyFilter(),
         order: ['platform', 'account_name'],
       ),
@@ -62,7 +62,9 @@ class _SocialScreenState extends State<SocialScreen> {
     var platform = '${a?['platform'] ?? 'facebook'}';
     final name = TextEditingController(text: a?['account_name'] ?? '');
     final ext = TextEditingController(text: a?['external_id'] ?? '');
-    final token = TextEditingController(text: a?['access_token'] ?? '');
+    // Tokens are write-only; the app only learns whether one is saved.
+    final token = TextEditingController();
+    final tokenSaved = a?['token_saved'] == 1;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -104,7 +106,12 @@ class _SocialScreenState extends State<SocialScreen> {
                 TextField(
                   controller: token,
                   obscureText: true,
-                  decoration: InputDecoration(labelText: _tokenHelp[platform]),
+                  decoration: InputDecoration(
+                    labelText: _tokenHelp[platform],
+                    helperText: tokenSaved
+                        ? 'Saved. Leave empty to keep it, or paste a new token to replace it.'
+                        : null,
+                  ),
                 ),
               ],
             ),
@@ -127,7 +134,7 @@ class _SocialScreenState extends State<SocialScreen> {
       'platform': platform,
       'account_name': name.text.trim(),
       'external_id': ext.text.trim(),
-      'access_token': token.text.trim(),
+      if (token.text.trim().isNotEmpty) 'access_token': token.text.trim(),
     };
     final saved = await guard(context, () async {
       if (a == null) {
@@ -236,7 +243,7 @@ class _SocialScreenState extends State<SocialScreen> {
                     leading: Icon(platformIcons[a['platform']]),
                     title: Text('${a['account_name']}'),
                     subtitle: Text(
-                      '${a['platform']} · ID ${a['external_id'] ?? '-'} · token ${('${a['access_token'] ?? ''}').isEmpty ? 'missing' : 'saved'}',
+                      '${a['platform']} · ID ${a['external_id'] ?? '-'} · token ${a['token_saved'] == 1 ? 'saved' : 'missing'}',
                     ),
                     trailing: Wrap(
                       children: [

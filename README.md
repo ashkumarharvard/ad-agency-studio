@@ -138,6 +138,13 @@ sudo systemctl daemon-reload && sudo systemctl enable --now trailbase
 journalctl -u trailbase -f     # look for: Loaded component ".../wasm/agency.wasm" and "Listening on"
 ```
 
+The database holds API keys and tokens, so only the service user may read the depot:
+
+```bash
+chmod 700 /srv/ad-agency/traildepot
+chmod 600 /srv/ad-agency/traildepot/data/*.db*
+```
+
 The first start applies all migrations. `--runtime-root-fs` lets the handlers read uploaded media
 (needed for Facebook, Instagram and TikTok posting). Do not use `--dev` in production.
 
@@ -211,6 +218,22 @@ sudo systemctl restart trailbase
 ```
 
 Back up `/srv/ad-agency/traildepot/data` and `/srv/ad-agency/traildepot/uploads` (or use TrailBase's `backups/`).
+Backups contain the secrets, so encrypt them (e.g. `gpg --symmetric` or an encrypted bucket).
+
+## Secrets
+
+All configuration, including API keys, is entered in the app and stored in TrailBase:
+
+| Secret | Entered by | Who can read it back |
+|--------|-----------|----------------------|
+| Agency OpenRouter key | Manager (**Settings**) | Members of that agency (generation runs in their browser) |
+| Stripe webhook secret, Meta app secret, TikTok client secret | Admin (**Platform settings**) | Nobody through the API; the Rust handlers only |
+| Social account access/refresh tokens | Manager (**Social accounts** or Connect) | Nobody through the API; the Rust handlers only |
+
+Write-only secrets have no read access rule: the app reads `platform_settings_view` and
+`social_accounts_view`, which show only a masked hint (`••••1234`) or a `token_saved` flag. Leaving a
+secret field empty keeps the saved value. SQLite is not encrypted at rest, so protect the depot with file
+permissions and encrypted backups as above.
 
 ## Known limits
 

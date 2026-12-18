@@ -43,6 +43,9 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
         "tiktok_client_key": "tt-key", "tiktok_client_secret": "tt-secret",
         "facebook_graph_base": f"{MOCK}/graph", "tiktok_api_base": f"{MOCK}/tiktok"}, admin)[0], True)
 
+    s, ps = call("GET", "/api/records/v1/platform_settings_view/1", None, admin)
+    expect("platform view masks secrets", 200 if s == 200 and ps["stripe_webhook_secret_hint"] == "••••" + SECRET[-4:] and "stripe_webhook_secret" not in ps and "media_secret" not in ps else 500, True)
+
     # Stripe: checkout completes the pending payment created by "Pay by card".
     event = {"id": "evt_1", "type": "checkout.session.completed", "data": {"object": {
         "id": "cs_test_1", "client_reference_id": f"agency-{agency}-2026-12", "payment_status": "paid",
@@ -74,11 +77,11 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     expect("manager starts facebook oauth", s, True)
     q = urllib.parse.parse_qs(urllib.parse.urlparse(b["url"]).query) if s == 200 else {}
     expect("facebook dialog URL has state and redirect", 200 if q.get("state") and q["redirect_uri"][0] == f"{base}/api/agency/oauth/facebook/callback" else 500, True)
-    before = count("social_accounts", mgr)
+    before = count("social_accounts_view", mgr)
     cb = f"{base}/api/agency/oauth/facebook/callback?code=abc&state={q.get('state', [''])[0]}"
     s, html = raw("GET", cb)
     expect("facebook callback connects page and instagram", 200 if b"Connected 1 Facebook page(s) and 1 Instagram" in html else 500, True)
-    expect("two social accounts added", 200 if count("social_accounts", mgr) == before + 2 else 500, True)
+    expect("two social accounts added", 200 if count("social_accounts_view", mgr) == before + 2 else 500, True)
     s, html = raw("GET", cb)
     expect("oauth state cannot be reused", 200 if b"expired" in html else 500, True)
     s, b = call("POST", "/api/agency/oauth/tiktok/start", {"agency_id": agency, "customer_id": cust}, mgr)
@@ -89,7 +92,7 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     expect("tiktok callback connects account", 200 if b"Brand TikTok" in html else 500, True)
 
     # Scheduled publishing by the minutely job.
-    accts = {a["platform"]: a["id"] for a in call("GET", f"/api/records/v1/social_accounts?filter[agency_id]={agency}&filter[external_id][$ne]=", None, mgr)[1]["records"] if a.get("external_id")}
+    accts = {a["platform"]: a["id"] for a in call("GET", f"/api/records/v1/social_accounts_view?filter[agency_id]={agency}&filter[external_id][$ne]=", None, mgr)[1]["records"] if a.get("external_id")}
     mp4 = (pathlib.Path(__file__).parent / "sample.mp4").read_bytes()
     _, text_c = create("contents", {"agency_id": agency, "user": mgr["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "Big sale today"}, mgr)
     _, video_c = create("contents", {"agency_id": agency, "user": mgr["sub"], "kind": "video", "source": "uploaded", "model": "upload", "prompt": "clip", "file": {"filename": "clip.mp4", "content_type": "video/mp4", "data": base64.b64encode(mp4).decode()}}, mgr)

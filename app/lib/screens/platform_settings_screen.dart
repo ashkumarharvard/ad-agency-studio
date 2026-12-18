@@ -42,14 +42,22 @@ class PlatformSettingsScreen extends StatefulWidget {
 class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
   final _c = {for (final f in _fields) f.$1: TextEditingController()};
   final _shown = <String>{};
+
+  /// Masked hints of saved secrets; the secrets themselves are never sent to the app.
+  final _hints = <String, String>{};
   late Future<void> _f = _load();
   String _handlers = 'checking…';
 
   Future<void> _load() async {
     final s = AppScope.read(context);
-    final r = await s.api('platform_settings').read(RecordId.integer(1));
+    final r = await s.api('platform_settings_view').read(RecordId.integer(1));
     for (final f in _fields) {
-      _c[f.$1]!.text = '${r[f.$1] ?? ''}';
+      if (f.$4) {
+        _c[f.$1]!.clear();
+        _hints[f.$1] = '${r['${f.$1}_hint'] ?? ''}';
+      } else {
+        _c[f.$1]!.text = '${r[f.$1] ?? ''}';
+      }
     }
     try {
       await s.client.fetch('/api/agency/health');
@@ -61,14 +69,16 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
 
   Future<void> _save() async {
     final s = AppScope.read(context);
-    await guard(context, () async {
+    final saved = await guard(context, () async {
       await s.api('platform_settings').update(RecordId.integer(1), {
-        for (final f in _fields) f.$1: _c[f.$1]!.text.trim(),
+        for (final f in _fields)
+          // Empty secret fields keep the saved secret.
+          if (!f.$4 || _c[f.$1]!.text.trim().isNotEmpty)
+            f.$1: _c[f.$1]!.text.trim(),
         'updated': toEpoch(DateTime.now()),
       });
-      await s.reloadAgency();
     }, success: 'Platform settings saved');
-    setState(() {});
+    if (saved) setState(() => _f = _load());
   }
 
   @override
@@ -102,7 +112,9 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
                       onChanged: (_) => setState(() {}),
                       decoration: InputDecoration(
                         labelText: f.$2,
-                        helperText: f.$3.isEmpty ? null : f.$3,
+                        helperText: f.$4 && (_hints[f.$1] ?? '').isNotEmpty
+                            ? 'Saved (${_hints[f.$1]}). Leave empty to keep it, or type a new value to replace it.'
+                            : (f.$3.isEmpty ? null : f.$3),
                         border: const OutlineInputBorder(),
                         suffixIcon: f.$4
                             ? IconButton(

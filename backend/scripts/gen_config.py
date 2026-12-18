@@ -87,11 +87,11 @@ APIS = [
              f"_REQ_.{c} IS NULL" for c in USAGE_LOCKED)
              + " AND EXISTS(SELECT 1 FROM contents c WHERE c.id = _REQ_.content_id"
              " AND c.agency_id = _ROW_.agency_id)")),
+    # Write-only: tokens are never returned to the app; it reads social_accounts_view.
     dict(name="social_accounts", table="social_accounts",
-         acl=["CREATE", "READ", "UPDATE", "DELETE"],
+         acl=["CREATE", "UPDATE", "DELETE"],
          create=(f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}"
                  f" AND {customer_of('_REQ_.customer_id', '_REQ_.agency_id')}"),
-         read=manager("_ROW_.agency_id"),
          update=(f"{manager('_ROW_.agency_id')} AND {same_agency()} AND (_REQ_.customer_id IS NULL"
                  f" OR {customer_of('_REQ_.customer_id', '_ROW_.agency_id')})"),
          delete=manager("_ROW_.agency_id")),
@@ -125,8 +125,10 @@ APIS = [
          read=f"{ADMIN} OR {manager('_ROW_.agency_id')}",
          update=ADMIN,
          delete=ADMIN),
-    dict(name="platform_settings", table="platform_settings", acl=["READ", "UPDATE"],
-         read=ADMIN, update=f"{ADMIN} AND (_REQ_.id IS NULL OR _REQ_.id = 1)"),
+    # Write-only: secrets are never returned to the app; admins read the masked view.
+    dict(name="platform_settings", table="platform_settings", acl=["UPDATE"],
+         update=(f"{ADMIN} AND (_REQ_.id IS NULL OR _REQ_.id = 1) AND _REQ_.media_secret IS NULL")),
+    dict(name="platform_settings_view", table="platform_settings_view", acl=["READ"], read=ADMIN),
     # Every signed-in user may read the approved model list; only admins edit it.
     dict(name="model_filters", table="model_filters", acl=["CREATE", "READ", "DELETE"],
          create=ADMIN, delete=ADMIN),
