@@ -57,7 +57,11 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     paid_until = a["paid_until"] or 0
     expect("subscription activated", 200 if a["subscription_status"] == "active" and paid_until > time.time() + 29 * 86400 else 500, True)
     renewal = {"id": "evt_2", "type": "invoice.paid", "data": {"object": {
-        "id": "in_1", "customer": "cus_123", "billing_reason": "subscription_cycle", "amount_paid": 9900}}}
+        "id": "in_1", "customer": "cus_123", "subscription": "sub_1", "billing_reason": "subscription_cycle",
+        "amount_paid": 9900}}}
+    one_off = {"id": "evt_3", "type": "invoice.payment_failed", "data": {"object": {
+        "id": "in_2", "customer": "cus_123", "billing_reason": "manual", "amount_due": 500}}}
+    expect("non-subscription invoice ignored", stripe_event(base, one_off)[0], True)
     expect("stripe renewal accepted", stripe_event(base, renewal)[0], True)
     s, a = call("GET", f"/api/records/v1/agencies/{agency}", None, mgr)
     expect("renewal extends subscription", 200 if a["paid_until"] >= paid_until + 29 * 86400 else 500, True)
