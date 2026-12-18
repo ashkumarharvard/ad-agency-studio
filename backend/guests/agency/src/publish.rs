@@ -260,7 +260,30 @@ async fn tiktok(st: &Settings, p: &mut Post) -> R<String> {
   if r.status >= 300 {
     return Err(format!("TikTok upload failed (HTTP {})", r.status));
   }
-  Ok(publish_id)
+  // TikTok processes the upload asynchronously; wait for the final status.
+  for _ in 0..36 {
+    let v = net::send(
+      Method::POST,
+      &format!("{}/v2/post/publish/status/fetch/", st.tiktok),
+      &[
+        ("authorization", format!("Bearer {}", p.token)),
+        ("content-type", "application/json; charset=UTF-8".into()),
+      ],
+      json!({ "publish_id": publish_id }).to_string().into_bytes(),
+    )
+    .await?
+    .json()?;
+    match v["data"]["status"].as_str().unwrap_or_default() {
+      "PUBLISH_COMPLETE" | "SEND_TO_USER_INBOX" => return Ok(publish_id),
+      "FAILED" => {
+        return Err(format!("TikTok rejected the video: {}", v["data"]["fail_reason"].as_str().unwrap_or("unknown reason")));
+      }
+      _ => {
+        Timer::after(Duration::from_secs(5)).wait().await;
+      }
+    }
+  }
+  Err(format!("TikTok is still processing the video (publish id {publish_id}); check the TikTok account"))
 }
 
 async fn refresh_tiktok(st: &Settings, p: &mut Post) -> R<()> {

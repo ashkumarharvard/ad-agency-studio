@@ -71,6 +71,8 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/tiktok/v2/oauth/token/":
             return self._send(200, {"access_token": "tt-access", "refresh_token": "tt-refresh",
                                     "expires_in": 86400, "open_id": "tt-open-1"})
+        if p == "/tiktok/v2/post/publish/status/fetch/":
+            return self._send(200, {"data": {"status": "PUBLISH_COMPLETE"}})
         if p == "/tiktok/v2/post/publish/video/init/":
             return self._send(200, {"data": {"publish_id": "tt-publish-1",
                                              "upload_url": f"http://127.0.0.1:{PORT}/tiktok/upload"}})
