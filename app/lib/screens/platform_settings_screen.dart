@@ -86,8 +86,8 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
     final fake = _c['openrouter_key']!.text.contains('FAKE');
     return PageScaffold(
       title: 'Platform settings',
-      child: FutureView<void>(
-        future: _f.then((_) => null),
+      child: FutureView<bool>(
+        future: _f.then((_) => true),
         onRetry: () => setState(() => _f = _load()),
         builder: (context, _) => ListView(
           padding: const EdgeInsets.all(16),
