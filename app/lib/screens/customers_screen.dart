@@ -21,15 +21,28 @@ class _CustomersScreenState extends State<CustomersScreen> {
       s.listAll('customers_view', filters: s.agencyFilter(), order: ['name']),
       s.listAll('campaigns', filters: s.agencyFilter()),
       s.listAll('social_accounts_view', filters: s.agencyFilter()),
+      // Contact details are visible to managers only.
+      s.isManager
+          ? s.listAll('customer_contacts_view', filters: s.agencyFilter())
+          : Future.value(<Rec>[]),
     ]);
   }
 
   void _reload() => setState(() => _f = _load());
 
-  Future<void> _edit([Rec? c]) async {
+  Future<void> _edit([Rec? c, Rec? contact]) async {
     final s = AppScope.read(context);
     final name = TextEditingController(text: c?['name'] ?? '');
     final notes = TextEditingController(text: c?['notes'] ?? '');
+    final contactName = TextEditingController(
+      text: contact?['contact_name'] ?? '',
+    );
+    final contactEmail = TextEditingController(
+      text: contact?['contact_email'] ?? '',
+    );
+    final contactPhone = TextEditingController(
+      text: contact?['contact_phone'] ?? '',
+    );
     final fbId = TextEditingController(text: c?['facebook_app_id'] ?? '');
     final ttKey = TextEditingController(text: c?['tiktok_client_key'] ?? '');
     // Secrets are write-only: the fields start empty and only a masked hint is shown.
@@ -61,6 +74,16 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 maxLines: 4,
                 decoration: const InputDecoration(labelText: 'Notes'),
               ),
+              for (final (ctl, label, type) in [
+                (contactName, 'Contact name', TextInputType.name),
+                (contactEmail, 'Contact email', TextInputType.emailAddress),
+                (contactPhone, 'Contact phone', TextInputType.phone),
+              ])
+                TextField(
+                  controller: ctl,
+                  keyboardType: type,
+                  decoration: InputDecoration(labelText: '$label (optional)'),
+                ),
               const SizedBox(height: 16),
               Text(
                 "This customer's developer apps, used to connect its Facebook, Instagram and TikTok accounts.",
@@ -113,6 +136,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final data = {
       'name': name.text.trim(),
       'notes': notes.text.trim(),
+      for (final (k, ctl) in [
+        ('contact_name', contactName),
+        ('contact_email', contactEmail),
+        ('contact_phone', contactPhone),
+      ])
+        k: ctl.text.trim().isEmpty ? null : ctl.text.trim(),
       'facebook_app_id': fbId.text.trim(),
       'tiktok_client_key': ttKey.text.trim(),
       if (fbSecret.text.trim().isNotEmpty)
@@ -152,6 +181,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
         onRetry: _reload,
         builder: (context, d) {
           final (customers, campaigns, accounts) = (d[0], d[1], d[2]);
+          final contacts = {for (final x in d[3]) x['id']: x};
           if (customers.isEmpty) {
             return Center(
               child: Text(
@@ -171,6 +201,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     title: Text('${c['name']}'),
                     subtitle: Text(
                       [
+                        if (contactSummary(contacts[c['id']]) case final ct
+                            when ct.isNotEmpty)
+                          'Contact: $ct',
                         '${campaigns.where((x) => x['customer_id'] == c['id']).length} campaign(s)',
                         '${accounts.where((x) => x['customer_id'] == c['id']).length} social account(s)',
                         if ('${c['facebook_app_id']}'.isEmpty ||
@@ -187,7 +220,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                             children: [
                               IconButton(
                                 tooltip: 'Edit customer',
-                                onPressed: () => _edit(c),
+                                onPressed: () => _edit(c, contacts[c['id']]),
                                 icon: const Icon(Icons.edit_outlined),
                               ),
                               IconButton(

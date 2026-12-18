@@ -57,6 +57,8 @@ APIS = [
          delete=manager("_ROW_.agency_id")),
     dict(name="customers_view", table="customers_view", acl=["READ"],
          read=f"{ADMIN} OR {member('_ROW_.agency_id')}"),
+    dict(name="customer_contacts_view", table="customer_contacts_view", acl=["READ"],
+         read=f"{ADMIN} OR {manager('_ROW_.agency_id')}"),
     dict(name="campaigns", table="campaigns", acl=["CREATE", "READ", "UPDATE", "DELETE"],
          create=(f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}"
                  f" AND {customer_of('_REQ_.customer_id', '_REQ_.agency_id')}"),

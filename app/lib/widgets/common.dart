@@ -255,3 +255,10 @@ List<Rec> matchContent(List<Rec> contents, String input) {
     return hay.contains(q) || (text.isNotEmpty && q.contains(text));
   }).toList();
 }
+
+/// "Name · email · phone" from a record's optional contact_* fields; empty when none are set.
+String contactSummary(Rec? r) => [
+  r?['contact_name'],
+  r?['contact_email'],
+  r?['contact_phone'],
+].where((v) => v != null && '$v'.isNotEmpty).join(' · ');

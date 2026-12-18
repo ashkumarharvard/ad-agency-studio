@@ -60,6 +60,12 @@ record_apis: [
     read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id)"
   },
   {
+    name: "customer_contacts_view"
+    table_name: "customer_contacts_view"
+    acl_authenticated: [READ]
+    read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
+  },
+  {
     name: "campaigns"
     table_name: "campaigns"
     acl_authenticated: [CREATE, READ, UPDATE, DELETE]

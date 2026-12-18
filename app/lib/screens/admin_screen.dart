@@ -344,10 +344,6 @@ String? optional(TextEditingController c) =>
     c.text.trim().isEmpty ? null : c.text.trim();
 
 String contactLine(Rec a) {
-  final parts = [
-    a['contact_name'],
-    a['contact_email'],
-    a['contact_phone'],
-  ].where((v) => v != null && '$v'.isNotEmpty).join(' · ');
-  return parts.isEmpty ? 'not set' : parts;
+  final c = contactSummary(a);
+  return c.isEmpty ? 'not set' : c;
 }
