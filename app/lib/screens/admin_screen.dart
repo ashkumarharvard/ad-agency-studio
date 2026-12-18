@@ -42,6 +42,15 @@ class _AdminScreenState extends State<AdminScreen> {
       text: '${agency?['monthly_fee'] ?? 99.0}',
     );
     final link = TextEditingController(text: agency?['payment_link'] ?? '');
+    final contactName = TextEditingController(
+      text: agency?['contact_name'] ?? '',
+    );
+    final contactEmail = TextEditingController(
+      text: agency?['contact_email'] ?? '',
+    );
+    final contactPhone = TextEditingController(
+      text: agency?['contact_phone'] ?? '',
+    );
     var status = '${agency?['subscription_status'] ?? 'trial'}';
     final ok = await showDialog<bool>(
       context: context,
@@ -56,6 +65,26 @@ class _AdminScreenState extends State<AdminScreen> {
                 TextField(
                   controller: name,
                   decoration: const InputDecoration(labelText: 'Agency name'),
+                ),
+                TextField(
+                  controller: contactName,
+                  decoration: const InputDecoration(
+                    labelText: 'Contact name (optional)',
+                  ),
+                ),
+                TextField(
+                  controller: contactEmail,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Contact email (optional)',
+                  ),
+                ),
+                TextField(
+                  controller: contactPhone,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Contact phone (optional)',
+                  ),
                 ),
                 TextField(
                   controller: fee,
@@ -105,6 +134,9 @@ class _AdminScreenState extends State<AdminScreen> {
     if (ok != true || !mounted) return;
     final data = {
       'name': name.text.trim(),
+      'contact_name': optional(contactName),
+      'contact_email': optional(contactEmail),
+      'contact_phone': optional(contactPhone),
       'monthly_fee': double.tryParse(fee.text) ?? 99.0,
       'payment_link': link.text.trim().isEmpty ? null : link.text.trim(),
       'subscription_status': status,
@@ -257,6 +289,11 @@ class _AdminScreenState extends State<AdminScreen> {
                     childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     expandedCrossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text(
+                        'Contact: ${contactLine(a)}',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
                       const Text(
                         'Members',
                         style: TextStyle(fontWeight: FontWeight.bold),
@@ -299,4 +336,16 @@ class _AdminScreenState extends State<AdminScreen> {
       ),
     );
   }
+}
+
+String? optional(TextEditingController c) =>
+    c.text.trim().isEmpty ? null : c.text.trim();
+
+String contactLine(Rec a) {
+  final parts = [
+    a['contact_name'],
+    a['contact_email'],
+    a['contact_phone'],
+  ].where((v) => v != null && '$v'.isNotEmpty).join(' · ');
+  return parts.isEmpty ? 'not set' : parts;
 }

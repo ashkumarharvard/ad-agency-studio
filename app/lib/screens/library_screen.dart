@@ -90,13 +90,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
               },
               child: const Text('Delete'),
             ),
+          TextButton(
+            onPressed: () => _copyRef(ctx, c),
+            child: const Text('Copy reference'),
+          ),
           if (c['kind'] == 'text')
             TextButton(
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: '${c['text_output']}'));
                 showInfo(ctx, 'Copied');
               },
-              child: const Text('Copy'),
+              child: const Text('Copy text'),
             )
           else
             TextButton(
@@ -123,6 +127,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  void _copyRef(BuildContext context, Rec c) {
+    Clipboard.setData(ClipboardData(text: contentRef(c)));
+    showInfo(
+      context,
+      'Copied "Content #${c['id']}". Paste it when scheduling a post.',
     );
   }
 
@@ -281,13 +293,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                             const SizedBox(width: 4),
                                             Expanded(
                                               child: Text(
-                                                '${c['prompt']}',
+                                                '#${c['id']} ${c['prompt']}',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: const TextStyle(
                                                   fontWeight: FontWeight.bold,
                                                 ),
                                               ),
+                                            ),
+                                            IconButton(
+                                              tooltip: 'Copy reference',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              iconSize: 18,
+                                              icon: const Icon(Icons.copy),
+                                              onPressed: () =>
+                                                  _copyRef(context, c),
                                             ),
                                           ],
                                         ),

@@ -2,6 +2,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trailbase/trailbase.dart';
 
+import '../state/app_state.dart';
+
 String money(num v) => NumberFormat.currency(
   symbol: '\$',
   decimalDigits: v != 0 && v.abs() < 1 ? 4 : 2,
@@ -233,3 +235,22 @@ const platformIcons = {
   'instagram': Icons.camera_alt_outlined,
   'tiktok': Icons.music_note,
 };
+
+/// Text copied from the library so a content item can be pasted elsewhere, e.g. when scheduling.
+String contentRef(Rec c) => 'Content #${c['id']}: ${c['prompt'] ?? ''}';
+
+/// Content items matching pasted or typed text: a "#12" reference, or words from the prompt or text.
+List<Rec> matchContent(List<Rec> contents, String input) {
+  final q = input.trim().toLowerCase();
+  if (q.isEmpty) return const [];
+  final ref = RegExp(r'^(?:content\s*)?#\s*(\d+)\b').firstMatch(q);
+  if (ref != null) {
+    final id = int.parse(ref.group(1)!);
+    return contents.where((c) => c['id'] == id).toList();
+  }
+  return contents.where((c) {
+    final text = '${c['text_output'] ?? ''}'.trim().toLowerCase();
+    final hay = '${c['prompt'] ?? ''}\n$text'.toLowerCase();
+    return hay.contains(q) || (text.isNotEmpty && q.contains(text));
+  }).toList();
+}

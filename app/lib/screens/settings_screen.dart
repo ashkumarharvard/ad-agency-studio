@@ -16,6 +16,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final _a = AppScope.read(context).agency!;
   late final _name = TextEditingController(text: _a['name']);
   late final _key = TextEditingController(text: _a['openrouter_key'] ?? '');
+  late final _contactName = TextEditingController(
+    text: _a['contact_name'] ?? '',
+  );
+  late final _contactEmail = TextEditingController(
+    text: _a['contact_email'] ?? '',
+  );
+  late final _contactPhone = TextEditingController(
+    text: _a['contact_phone'] ?? '',
+  );
   late final _defaults = {
     for (final k in ContentKind.values)
       k: _a['default_${k.name}_model'] as String?,
@@ -30,6 +39,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await guard(context, () async {
       await s.api('agencies').update(RecordId.integer(_a['id']), {
         'name': _name.text.trim(),
+        'contact_name': _v(_contactName),
+        'contact_email': _v(_contactEmail),
+        'contact_phone': _v(_contactPhone),
         'openrouter_key': _v(_key),
         for (final k in ContentKind.values)
           'default_${k.name}_model': _defaults[k],
@@ -58,6 +70,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                for (final (c, label, type) in [
+                  (_contactName, 'Contact name', TextInputType.name),
+                  (_contactEmail, 'Contact email', TextInputType.emailAddress),
+                  (_contactPhone, 'Contact phone', TextInputType.phone),
+                ]) ...[
+                  TextField(
+                    controller: c,
+                    keyboardType: type,
+                    decoration: InputDecoration(
+                      labelText: '$label (optional)',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 if (_key.text.contains('FAKE'))
                   Card(
                     color: Theme.of(context).colorScheme.errorContainer,

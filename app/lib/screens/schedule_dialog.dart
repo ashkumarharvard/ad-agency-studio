@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
@@ -57,6 +58,30 @@ Future<bool> showScheduleDialog(
 
   int? contentId = content?['id'];
   int? accountId = accountsFor(contentId).firstOrNull?['id'];
+  void choose(int? v) {
+    contentId = v;
+    final eligible = accountsFor(v);
+    if (!eligible.any((a) => a['id'] == accountId)) {
+      accountId = eligible.firstOrNull?['id'];
+    }
+  }
+
+  final find = TextEditingController();
+  String? findHelp;
+  void findContent(String v) {
+    final m = matchContent(contents, v);
+    if (v.trim().isEmpty) {
+      findHelp = null;
+    } else if (m.isEmpty) {
+      findHelp = 'No matching content';
+    } else if (m.length == 1) {
+      choose(m.first['id']);
+      findHelp = 'Selected #${m.first['id']}';
+    } else {
+      findHelp = '${m.length} matches. Type more, or pick below.';
+    }
+  }
+
   final caption = TextEditingController();
   final now = DateTime.now();
   var when = day != null
@@ -75,7 +100,29 @@ Future<bool> showScheduleDialog(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (content == null)
+                  TextField(
+                    controller: find,
+                    decoration: InputDecoration(
+                      labelText: 'Paste or type to find content',
+                      hintText: 'Content #12, or words from the prompt',
+                      helperText: findHelp,
+                      suffixIcon: IconButton(
+                        tooltip: 'Paste',
+                        icon: const Icon(Icons.content_paste),
+                        onPressed: () async {
+                          final d = await Clipboard.getData('text/plain');
+                          final t = d?.text;
+                          if (t == null) return;
+                          find.text = t;
+                          set(() => findContent(t));
+                        },
+                      ),
+                    ),
+                    onChanged: (v) => set(() => findContent(v)),
+                  ),
                 DropdownButtonFormField<int>(
+                  key: ValueKey('content-$contentId'),
                   initialValue: contentId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Content'),
@@ -89,13 +136,7 @@ Future<bool> showScheduleDialog(
                         ),
                       ),
                   ],
-                  onChanged: (v) => set(() {
-                    contentId = v;
-                    final eligible = accountsFor(v);
-                    if (!eligible.any((a) => a['id'] == accountId)) {
-                      accountId = eligible.firstOrNull?['id'];
-                    }
-                  }),
+                  onChanged: (v) => set(() => choose(v)),
                 ),
                 DropdownButtonFormField<int>(
                   key: ValueKey(contentId),
