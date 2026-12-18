@@ -30,13 +30,14 @@ pub async fn run_due() -> String {
     Ok(st) => st,
     Err(e) => return format!("settings: {e}"),
   };
-  let checked = check_pending_tiktok(&st).await;
   let start = now();
+  let checked = check_pending_tiktok(&st, start).await;
   let (mut ok, mut failed, mut pending) = (0, 0, 0);
   while now() - start < BUDGET_SECS {
     // Claiming atomically keeps overlapping job runs from posting twice.
     let claimed = match rows(
-      "UPDATE schedules SET status = 'publishing', attempted_at = unixepoch(), error = NULL \
+      "UPDATE schedules SET status = 'publishing', attempted_at = unixepoch(), error = NULL, \
+       external_post_id = NULL \
        WHERE id = (SELECT id FROM schedules WHERE status = 'scheduled' AND scheduled_at <= unixepoch() \
        ORDER BY scheduled_at LIMIT 1) RETURNING id",
       vec![],
@@ -84,9 +85,10 @@ async fn mark_failed(id: i64, error: String) -> R<usize> {
 }
 
 /// Resolves TikTok posts from earlier runs that were still processing.
-async fn check_pending_tiktok(st: &Settings) -> String {
+async fn check_pending_tiktok(st: &Settings, start: i64) -> String {
   let pending = match rows(
-    "SELECT s.id, s.external_post_id, COALESCE(a.access_token, ''), s.attempted_at \
+    "SELECT s.id, s.external_post_id, COALESCE(a.access_token, ''), s.attempted_at, a.id, \
+     COALESCE(a.refresh_token, ''), COALESCE(a.token_expires, 0) \
      FROM schedules s JOIN social_accounts a ON a.id = s.social_account_id \
      WHERE s.status = 'publishing' AND s.external_post_id IS NOT NULL",
     vec![],
@@ -96,14 +98,27 @@ async fn check_pending_tiktok(st: &Settings) -> String {
     Ok(r) => r,
     Err(e) => return format!("pending check failed: {e}"),
   };
-  let n = pending.len();
+  let mut n = 0;
   for r in pending {
-    let (id, publish_id, token, attempted) = (i(r.first()), s(r.get(1)), s(r.get(2)), i(r.get(3)));
+    // Leaves time in the job run for claiming due posts.
+    if now() - start > BUDGET_SECS / 2 {
+      break;
+    }
+    n += 1;
+    let (id, publish_id, mut token, attempted) = (i(r.first()), s(r.get(1)), s(r.get(2)), i(r.get(3)));
+    let (account_id, refresh, expires) = (i(r.get(4)), s(r.get(5)), i(r.get(6)));
+    if expires > 0 && expires < now() + 300 && !refresh.is_empty() {
+      match refresh_tiktok(st, account_id, &refresh).await {
+        Ok(t) => token = t,
+        Err(e) => log::warn!("TikTok token refresh for schedule {id}: {e}"),
+      }
+    }
     let update = match tiktok_status(st, &token, &publish_id).await {
-      Ok(TikTokStatus::Done) => mark_posted(id, publish_id).await,
-      Ok(TikTokStatus::Failed(e)) => mark_failed(id, e).await,
+      Ok(TikTokStatus::Done) => resolve_pending(id, &publish_id, "posted", None).await,
+      Ok(TikTokStatus::Failed(e)) => resolve_pending(id, &publish_id, "failed", Some(e)).await,
       Ok(TikTokStatus::Processing) | Err(_) if attempted < now() - 86400 => {
-        mark_failed(id, "TikTok did not finish processing the video within a day".into()).await
+        let e = "TikTok did not finish processing the video within a day".to_string();
+        resolve_pending(id, &publish_id, "failed", Some(e)).await
       }
       Ok(TikTokStatus::Processing) => Ok(0),
       Err(e) => {
@@ -116,6 +131,17 @@ async fn check_pending_tiktok(st: &Settings) -> String {
     }
   }
   format!("{n} pending TikTok post(s) checked")
+}
+
+/// Settles a processing TikTok post unless it was retried with a new upload meanwhile.
+async fn resolve_pending(id: i64, publish_id: &str, status: &str, error: Option<String>) -> R<usize> {
+  exec(
+    "UPDATE schedules SET status = ?, error = ?, \
+     posted_at = CASE WHEN ? = 'posted' THEN unixepoch() END \
+     WHERE id = ? AND status = 'publishing' AND external_post_id = ?",
+    vec![txt(status), error.map(txt).unwrap_or(Value::Null), txt(status), int(id), txt(publish_id)],
+  )
+  .await
 }
 
 struct Post {
@@ -281,10 +307,13 @@ async fn tiktok(st: &Settings, p: &mut Post) -> R<Outcome> {
     return Err("TikTok accepts video posts only".into());
   }
   if p.token_expires > 0 && p.token_expires < now() + 300 && !p.refresh_token.is_empty() {
-    refresh_tiktok(st, p).await?;
+    p.token = refresh_tiktok(st, p.account_id, &p.refresh_token).await?;
   }
   let (bytes, _, _) = load_media(&p.file)?;
   let size = bytes.len();
+  if size == 0 {
+    return Err("The video file is empty".into());
+  }
   // TikTok chunks must be 5-64 MB; the last chunk takes the remainder.
   let chunk = if size <= 64 * MB { size } else { 32 * MB };
   let chunks = (size / chunk).max(1);
@@ -365,30 +394,28 @@ async fn tiktok_status(st: &Settings, token: &str, publish_id: &str) -> R<TikTok
   })
 }
 
-async fn refresh_tiktok(st: &Settings, p: &mut Post) -> R<()> {
+/// Refreshes an account's TikTok access token, stores it and returns it.
+async fn refresh_tiktok(st: &Settings, account_id: i64, refresh_token: &str) -> R<String> {
   let v = net::post_form(
     &format!("{}/v2/oauth/token/", st.tiktok),
     &[
       ("client_key", &st.tiktok_client_key),
       ("client_secret", &st.tiktok_client_secret),
       ("grant_type", "refresh_token"),
-      ("refresh_token", &p.refresh_token),
+      ("refresh_token", refresh_token),
     ],
   )
   .await?
   .json()?;
-  let token = v["access_token"].as_str().ok_or("TikTok token refresh failed")?;
-  p.token = token.to_string();
-  if let Some(r) = v["refresh_token"].as_str() {
-    p.refresh_token = r.to_string();
-  }
-  p.token_expires = now() + v["expires_in"].as_i64().unwrap_or(86400);
+  let token = v["access_token"].as_str().ok_or("TikTok token refresh failed")?.to_string();
+  let refresh = v["refresh_token"].as_str().unwrap_or(refresh_token).to_string();
+  let expires = now() + v["expires_in"].as_i64().unwrap_or(86400);
   exec(
     "UPDATE social_accounts SET access_token = ?, refresh_token = ?, token_expires = ? WHERE id = ?",
-    vec![txt(p.token.clone()), txt(p.refresh_token.clone()), int(p.token_expires), int(p.account_id)],
+    vec![txt(token.clone()), txt(refresh), int(expires), int(account_id)],
   )
   .await?;
-  Ok(())
+  Ok(token)
 }
 
 /// Serves a content file at a signed URL so Instagram can download it.
