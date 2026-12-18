@@ -10,57 +10,112 @@ use crate::util::{R, Settings, exec, http_err, i, int, internal, now, rows, s, s
 
 const MB: usize = 1024 * 1024;
 
+/// Job runs stop claiming new posts after this, so nothing claimed is left unpublished.
+const BUDGET_SECS: i64 = 10 * 60;
+
+enum Outcome {
+  Posted(String),
+  /// TikTok accepted the upload but is still processing it (publish id).
+  Pending(String),
+}
+
 pub async fn run_due() -> String {
   let _ = exec(
     "UPDATE schedules SET status = 'failed', error = 'Publishing did not finish; schedule it again' \
-     WHERE status = 'publishing' AND attempted_at < unixepoch() - 1800",
+     WHERE status = 'publishing' AND external_post_id IS NULL AND attempted_at < unixepoch() - 1800",
     vec![],
   )
   .await;
-  // Claiming atomically keeps overlapping job runs from posting twice.
-  let claimed = match rows(
-    "UPDATE schedules SET status = 'publishing', attempted_at = unixepoch(), error = NULL \
-     WHERE id IN (SELECT id FROM schedules WHERE status = 'scheduled' AND scheduled_at <= unixepoch() \
-     ORDER BY scheduled_at LIMIT 25) RETURNING id",
-    vec![],
-  )
-  .await
-  {
-    Ok(r) => r,
-    Err(e) => return format!("claim failed: {e}"),
+  let st = match settings().await {
+    Ok(st) => st,
+    Err(e) => return format!("settings: {e}"),
   };
-  if claimed.is_empty() {
-    return "nothing due".into();
-  }
-  let st = settings().await;
-  let (mut ok, mut failed) = (0, 0);
-  for row in claimed {
-    let id = i(row.first());
-    let result = match &st {
-      Ok(st) => publish_one(st, id).await,
-      Err(e) => Err(e.clone()),
+  let checked = check_pending_tiktok(&st).await;
+  let start = now();
+  let (mut ok, mut failed, mut pending) = (0, 0, 0);
+  while now() - start < BUDGET_SECS {
+    // Claiming atomically keeps overlapping job runs from posting twice.
+    let claimed = match rows(
+      "UPDATE schedules SET status = 'publishing', attempted_at = unixepoch(), error = NULL \
+       WHERE id = (SELECT id FROM schedules WHERE status = 'scheduled' AND scheduled_at <= unixepoch() \
+       ORDER BY scheduled_at LIMIT 1) RETURNING id",
+      vec![],
+    )
+    .await
+    {
+      Ok(r) => r,
+      Err(e) => return format!("claim failed: {e}"),
     };
-    let update = match result {
-      Ok(post_id) => {
+    let Some(row) = claimed.first() else { break };
+    let id = i(row.first());
+    let update = match publish_one(&st, id).await {
+      Ok(Outcome::Posted(post_id)) => {
         ok += 1;
-        exec(
-          "UPDATE schedules SET status = 'posted', external_post_id = ?, posted_at = unixepoch(), \
-           error = NULL WHERE id = ?",
-          vec![txt(post_id), int(id)],
-        )
-        .await
+        mark_posted(id, post_id).await
+      }
+      Ok(Outcome::Pending(publish_id)) => {
+        pending += 1;
+        exec("UPDATE schedules SET external_post_id = ? WHERE id = ?", vec![txt(publish_id), int(id)]).await
       }
       Err(e) => {
         failed += 1;
         log::warn!("schedule {id} failed: {e}");
-        exec("UPDATE schedules SET status = 'failed', error = ? WHERE id = ?", vec![txt(e), int(id)]).await
+        mark_failed(id, e).await
       }
     };
     if let Err(e) = update {
       log::warn!("schedule {id}: {e}");
     }
   }
-  format!("published {ok}, failed {failed}")
+  format!("published {ok}, failed {failed}, processing {pending}; {checked}")
+}
+
+async fn mark_posted(id: i64, post_id: String) -> R<usize> {
+  exec(
+    "UPDATE schedules SET status = 'posted', external_post_id = ?, posted_at = unixepoch(), \
+     error = NULL WHERE id = ?",
+    vec![txt(post_id), int(id)],
+  )
+  .await
+}
+
+async fn mark_failed(id: i64, error: String) -> R<usize> {
+  exec("UPDATE schedules SET status = 'failed', error = ? WHERE id = ?", vec![txt(error), int(id)]).await
+}
+
+/// Resolves TikTok posts from earlier runs that were still processing.
+async fn check_pending_tiktok(st: &Settings) -> String {
+  let pending = match rows(
+    "SELECT s.id, s.external_post_id, COALESCE(a.access_token, ''), s.attempted_at \
+     FROM schedules s JOIN social_accounts a ON a.id = s.social_account_id \
+     WHERE s.status = 'publishing' AND s.external_post_id IS NOT NULL",
+    vec![],
+  )
+  .await
+  {
+    Ok(r) => r,
+    Err(e) => return format!("pending check failed: {e}"),
+  };
+  let n = pending.len();
+  for r in pending {
+    let (id, publish_id, token, attempted) = (i(r.first()), s(r.get(1)), s(r.get(2)), i(r.get(3)));
+    let update = match tiktok_status(st, &token, &publish_id).await {
+      Ok(TikTokStatus::Done) => mark_posted(id, publish_id).await,
+      Ok(TikTokStatus::Failed(e)) => mark_failed(id, e).await,
+      Ok(TikTokStatus::Processing) | Err(_) if attempted < now() - 86400 => {
+        mark_failed(id, "TikTok did not finish processing the video within a day".into()).await
+      }
+      Ok(TikTokStatus::Processing) => Ok(0),
+      Err(e) => {
+        log::warn!("TikTok status for schedule {id}: {e}");
+        Ok(0)
+      }
+    };
+    if let Err(e) = update {
+      log::warn!("schedule {id}: {e}");
+    }
+  }
+  format!("{n} pending TikTok post(s) checked")
 }
 
 struct Post {
@@ -77,7 +132,7 @@ struct Post {
   token_expires: i64,
 }
 
-async fn publish_one(st: &Settings, id: i64) -> R<String> {
+async fn publish_one(st: &Settings, id: i64) -> R<Outcome> {
   let r = rows(
     "SELECT s.caption, c.kind, COALESCE(c.text_output, ''), COALESCE(c.file, ''), c.id, a.platform, \
      COALESCE(a.external_id, ''), COALESCE(a.access_token, ''), a.id, COALESCE(a.refresh_token, ''), \
@@ -106,8 +161,8 @@ async fn publish_one(st: &Settings, id: i64) -> R<String> {
     return Err("Social account is missing its ID or access token".into());
   }
   match p.platform.as_str() {
-    "facebook" => facebook(st, &p).await,
-    "instagram" => instagram(st, &p).await,
+    "facebook" => facebook(st, &p).await.map(Outcome::Posted),
+    "instagram" => instagram(st, &p).await.map(Outcome::Posted),
     "tiktok" => tiktok(st, &mut p).await,
     other => Err(format!("Unsupported platform {other}")),
   }
@@ -221,7 +276,7 @@ async fn instagram(st: &Settings, p: &Post) -> R<String> {
   Ok(post_id(&v))
 }
 
-async fn tiktok(st: &Settings, p: &mut Post) -> R<String> {
+async fn tiktok(st: &Settings, p: &mut Post) -> R<Outcome> {
   if p.kind != "video" {
     return Err("TikTok accepts video posts only".into());
   }
@@ -269,30 +324,45 @@ async fn tiktok(st: &Settings, p: &mut Post) -> R<String> {
       return Err(format!("TikTok upload failed (HTTP {})", r.status));
     }
   }
-  // TikTok processes the upload asynchronously; wait for the final status.
-  for _ in 0..36 {
-    let v = net::send(
-      Method::POST,
-      &format!("{}/v2/post/publish/status/fetch/", st.tiktok),
-      &[
-        ("authorization", format!("Bearer {}", p.token)),
-        ("content-type", "application/json; charset=UTF-8".into()),
-      ],
-      json!({ "publish_id": publish_id }).to_string().into_bytes(),
-    )
-    .await?
-    .json()?;
-    match v["data"]["status"].as_str().unwrap_or_default() {
-      "PUBLISH_COMPLETE" | "SEND_TO_USER_INBOX" => return Ok(publish_id),
-      "FAILED" => {
-        return Err(format!("TikTok rejected the video: {}", v["data"]["fail_reason"].as_str().unwrap_or("unknown reason")));
-      }
+  // TikTok processes the upload asynchronously; later job runs keep checking if it takes longer.
+  for _ in 0..12 {
+    match tiktok_status(st, &p.token, &publish_id).await {
+      Ok(TikTokStatus::Done) => return Ok(Outcome::Posted(publish_id)),
+      Ok(TikTokStatus::Failed(e)) => return Err(e),
       _ => {
         Timer::after(Duration::from_secs(5)).wait().await;
       }
     }
   }
-  Err(format!("TikTok is still processing the video (publish id {publish_id}); check the TikTok account"))
+  Ok(Outcome::Pending(publish_id))
+}
+
+enum TikTokStatus {
+  Done,
+  Processing,
+  Failed(String),
+}
+
+async fn tiktok_status(st: &Settings, token: &str, publish_id: &str) -> R<TikTokStatus> {
+  let v = net::send(
+    Method::POST,
+    &format!("{}/v2/post/publish/status/fetch/", st.tiktok),
+    &[
+      ("authorization", format!("Bearer {token}")),
+      ("content-type", "application/json; charset=UTF-8".into()),
+    ],
+    json!({ "publish_id": publish_id }).to_string().into_bytes(),
+  )
+  .await?
+  .json()?;
+  Ok(match v["data"]["status"].as_str().unwrap_or_default() {
+    "PUBLISH_COMPLETE" | "SEND_TO_USER_INBOX" => TikTokStatus::Done,
+    "FAILED" => TikTokStatus::Failed(format!(
+      "TikTok rejected the video: {}",
+      v["data"]["fail_reason"].as_str().unwrap_or("unknown reason")
+    )),
+    _ => TikTokStatus::Processing,
+  })
 }
 
 async fn refresh_tiktok(st: &Settings, p: &mut Post) -> R<()> {
