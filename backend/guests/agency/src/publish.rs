@@ -165,11 +165,16 @@ async fn publish_one(st: &Settings, id: i64) -> R<Outcome> {
      COALESCE(a.token_expires, 0) \
      FROM schedules s JOIN contents c ON c.id = s.content_id \
      JOIN social_accounts a ON a.id = s.social_account_id \
-     WHERE s.id = ? AND c.agency_id = s.agency_id AND a.agency_id = s.agency_id",
+     WHERE s.id = ? AND c.agency_id = s.agency_id AND a.agency_id = s.agency_id \
+     AND NOT EXISTS(SELECT 1 FROM campaigns cp WHERE cp.id = c.campaign_id \
+       AND cp.customer_id IS NOT a.customer_id)",
     vec![int(id)],
   )
   .await?;
-  let r = r.into_iter().next().ok_or("Content or social account no longer exists")?;
+  let r = r
+    .into_iter()
+    .next()
+    .ok_or("Content or social account no longer exists, or the account belongs to another customer")?;
   let mut p = Post {
     caption: s(r.first()),
     kind: s(r.get(1)),
