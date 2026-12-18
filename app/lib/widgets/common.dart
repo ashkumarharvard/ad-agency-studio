@@ -119,15 +119,18 @@ class PageScaffold extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-            child: Row(
+            // Actions wrap below the title on narrow screens.
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
+                Text(title, style: Theme.of(context).textTheme.headlineSmall),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: 8,
+                  children: actions,
                 ),
-                ...actions,
               ],
             ),
           ),
