@@ -142,6 +142,14 @@ async fn callback_inner(req: Request, st: R<Settings>) -> R<String> {
     Some(Value::Blob(b)) => b.clone(),
     _ => return Err("invalid state".into()),
   };
+  let still_manager = rows(
+    "SELECT 1 FROM members WHERE user = ? AND agency_id = ? AND role = 'manager'",
+    vec![Value::Blob(user.clone()), int(agency_id)],
+  )
+  .await?;
+  if still_manager.is_empty() {
+    return Err("Only agency managers can connect accounts.".into());
+  }
   let redirect = redirect_uri(&st, flow);
   if flow == "facebook" {
     facebook(&st, agency_id, user, &code, &redirect).await
