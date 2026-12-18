@@ -89,7 +89,10 @@ APIS = [
                  " AND EXISTS(SELECT 1 FROM contents c WHERE c.id = _REQ_.content_id"
                  " AND c.agency_id = _REQ_.agency_id)"
                  " AND EXISTS(SELECT 1 FROM social_accounts s WHERE s.id = _REQ_.social_account_id"
-                 " AND s.agency_id = _REQ_.agency_id)"),
+                 " AND s.agency_id = _REQ_.agency_id)"
+                 " AND (_REQ_.status IS NULL OR _REQ_.status = 'scheduled')"
+                 " AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL"
+                 " AND _REQ_.attempted_at IS NULL"),
          read=member("_ROW_.agency_id"),
          # Users may reschedule, retry or cancel; only the publishing job sets other states.
          update=(f"(_ROW_.created_by = _USER_.id OR {manager('_ROW_.agency_id')})"
