@@ -159,7 +159,9 @@ async fn facebook(st: &Settings, p: &Post) -> R<String> {
   }
   let (bytes, ct, name) = load_media(&p.file)?;
   let video = p.kind == "video";
-  let url = format!("{}/{}/{}", st.graph, p.target, if video { "videos" } else { "photos" });
+  // Meta takes Page video uploads on graph-video.facebook.com.
+  let host = if video { st.graph.replacen("://graph.facebook.com", "://graph-video.facebook.com", 1) } else { st.graph.clone() };
+  let url = format!("{}/{}/{}", host, p.target, if video { "videos" } else { "photos" });
   let caption_field = if video { "description" } else { "caption" };
   let (mct, body) = net::multipart(
     &[("access_token", &p.token), (caption_field, &text)],
