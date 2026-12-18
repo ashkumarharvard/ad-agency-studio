@@ -123,6 +123,14 @@ record_apis: [
     delete_access_rule: "_ROW_.created_by = _USER_.id OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
   },
   {
+    name: "feedback"
+    table_name: "feedback"
+    acl_authenticated: [CREATE, READ, DELETE]
+    create_access_rule: "_REQ_.user = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id)"
+    read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
+    delete_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
+  },
+  {
     name: "payments"
     table_name: "payments"
     acl_authenticated: [CREATE, READ, UPDATE, DELETE]

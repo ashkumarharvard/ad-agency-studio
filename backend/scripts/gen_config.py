@@ -123,6 +123,11 @@ APIS = [
                  " AND _REQ_.attempted_at IS NULL"
                  " AND _REQ_.content_id IS NULL AND _REQ_.social_account_id IS NULL"),
          delete=f"_ROW_.created_by = _USER_.id OR {manager('_ROW_.agency_id')}"),
+    dict(name="feedback", table="feedback", acl=["CREATE", "READ", "DELETE"],
+         create=f"_REQ_.user = _USER_.id AND {member('_REQ_.agency_id')}",
+         # Feedback is for the platform admin only; its authors can't read it back.
+         read=ADMIN,
+         delete=ADMIN),
     dict(name="payments", table="payments", acl=["CREATE", "READ", "UPDATE", "DELETE"],
          create=(f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}"
                  " AND (_REQ_.status IS NULL OR _REQ_.status = 'pending')"),

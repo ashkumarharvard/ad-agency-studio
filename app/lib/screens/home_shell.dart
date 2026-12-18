@@ -5,6 +5,7 @@ import 'admin_screen.dart';
 import 'billing_screen.dart';
 import 'calendar_screen.dart';
 import 'campaigns_screen.dart';
+import 'feedback_screen.dart';
 import 'generate_screen.dart';
 import 'invites_screen.dart';
 import 'library_screen.dart';
@@ -44,6 +45,8 @@ class _HomeShellState extends State<HomeShell> {
         ),
       if (s.isAdmin) ...[
         _Dest('Models', Icons.tune, () => const ModelsScreen()),
+        if (role == Role.admin)
+          _Dest('Feedback', Icons.star_outline, () => const FeedbackScreen()),
         _Dest(
           'Platform settings',
           Icons.settings_applications_outlined,
@@ -73,6 +76,7 @@ class _HomeShellState extends State<HomeShell> {
           () => const CalendarScreen(),
         ),
         _Dest('Usage', Icons.insights_outlined, () => const UsageScreen()),
+        _Dest('Feedback', Icons.star_outline, () => const FeedbackScreen()),
       ],
       if (role == Role.manager) ...[
         _Dest('Team', Icons.group_outlined, () => const TeamScreen()),
