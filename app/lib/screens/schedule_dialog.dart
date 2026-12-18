@@ -20,7 +20,7 @@ Future<bool> showScheduleDialog(
       filters: s.agencyFilter(),
       order: ['platform'],
     );
-    customers = await s.listAll('customers', filters: s.agencyFilter());
+    customers = await s.listAll('customers_view', filters: s.agencyFilter());
     campaigns = await s.listAll('campaigns', filters: s.agencyFilter());
     contents = content != null
         ? [content]

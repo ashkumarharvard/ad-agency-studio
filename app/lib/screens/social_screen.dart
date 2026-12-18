@@ -34,7 +34,7 @@ class _SocialScreenState extends State<SocialScreen> {
   Future<List<Rec>> _load() async {
     final s = AppScope.read(context);
     final r = await Future.wait([
-      s.listAll('customers', filters: s.agencyFilter(), order: ['name']),
+      s.listAll('customers_view', filters: s.agencyFilter(), order: ['name']),
       s.listAll(
         'social_accounts_view',
         filters: s.agencyFilter(),

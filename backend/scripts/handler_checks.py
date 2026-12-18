@@ -39,8 +39,6 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
 
     expect("admin configures platform", call("PATCH", "/api/records/v1/platform_settings/1", {
         "public_url": base, "stripe_webhook_secret": SECRET,
-        "facebook_app_id": "fb-app", "facebook_app_secret": "fb-secret",
-        "tiktok_client_key": "tt-key", "tiktok_client_secret": "tt-secret",
         "facebook_graph_base": f"{MOCK}/graph", "tiktok_api_base": f"{MOCK}/tiktok"}, admin)[0], True)
 
     s, ps = call("GET", "/api/records/v1/platform_settings_view/1", None, admin)
@@ -70,7 +68,12 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     expect("renewal extends subscription", 200 if a["paid_until"] >= paid_until + 29 * 86400 else 500, True)
 
     # OAuth "Connect account" for an agency customer.
-    cust = call("GET", f"/api/records/v1/customers?filter[agency_id]={agency}&filter[name]=Acme", None, mgr)[1]["records"][0]["id"]
+    cust = call("GET", f"/api/records/v1/customers_view?filter[agency_id]={agency}&filter[name]=Acme", None, mgr)[1]["records"][0]["id"]
+    expect("manager sets customer apps", call("PATCH", f"/api/records/v1/customers/{cust}", {
+        "facebook_app_id": "fb-app", "facebook_app_secret": "fb-secret",
+        "tiktok_client_key": "tt-key", "tiktok_client_secret": "tt-secret"}, mgr)[0], True)
+    s, cust_noapp = create("customers", {"agency_id": int(agency), "name": "No Apps", "created_by": mgr["sub"]}, mgr)
+    expect("oauth needs the customer's own app", call("POST", "/api/agency/oauth/facebook/start", {"agency_id": agency, "customer_id": int(cust_noapp)}, mgr)[0], False)
     expect("oauth needs a customer", call("POST", "/api/agency/oauth/facebook/start", {"agency_id": agency}, mgr)[0], False)
     expect("artist cannot start oauth", call("POST", "/api/agency/oauth/facebook/start", {"agency_id": agency, "customer_id": cust}, art)[0], False)
     s, b = call("POST", "/api/agency/oauth/facebook/start", {"agency_id": agency, "customer_id": cust}, mgr)

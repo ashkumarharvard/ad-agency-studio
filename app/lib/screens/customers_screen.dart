@@ -18,7 +18,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   Future<List<List<Rec>>> _load() {
     final s = AppScope.read(context);
     return Future.wait([
-      s.listAll('customers', filters: s.agencyFilter(), order: ['name']),
+      s.listAll('customers_view', filters: s.agencyFilter(), order: ['name']),
       s.listAll('campaigns', filters: s.agencyFilter()),
       s.listAll('social_accounts_view', filters: s.agencyFilter()),
     ]);
@@ -30,14 +30,26 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final s = AppScope.read(context);
     final name = TextEditingController(text: c?['name'] ?? '');
     final notes = TextEditingController(text: c?['notes'] ?? '');
+    final fbId = TextEditingController(text: c?['facebook_app_id'] ?? '');
+    final ttKey = TextEditingController(text: c?['tiktok_client_key'] ?? '');
+    // Secrets are write-only: the fields start empty and only a masked hint is shown.
+    final fbSecret = TextEditingController();
+    final ttSecret = TextEditingController();
+    String? savedHint(String field) {
+      final hint = '${c?['${field}_hint'] ?? ''}';
+      return hint.isEmpty
+          ? null
+          : 'Saved ($hint). Leave empty to keep it, or type a new value to replace it.';
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(c == null ? 'New customer' : 'Edit customer'),
         content: SizedBox(
           width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: ListView(
+            shrinkWrap: true,
             children: [
               TextField(
                 controller: name,
@@ -48,6 +60,39 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 minLines: 2,
                 maxLines: 4,
                 decoration: const InputDecoration(labelText: 'Notes'),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                "This customer's developer apps, used to connect its Facebook, Instagram and TikTok accounts.",
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              TextField(
+                controller: fbId,
+                decoration: const InputDecoration(labelText: 'Meta app ID'),
+              ),
+              TextField(
+                controller: fbSecret,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: 'Meta app secret',
+                  helperText: savedHint('facebook_app_secret'),
+                  helperMaxLines: 2,
+                ),
+              ),
+              TextField(
+                controller: ttKey,
+                decoration: const InputDecoration(
+                  labelText: 'TikTok client key',
+                ),
+              ),
+              TextField(
+                controller: ttSecret,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: 'TikTok client secret',
+                  helperText: savedHint('tiktok_client_secret'),
+                  helperMaxLines: 2,
+                ),
               ),
             ],
           ),
@@ -65,7 +110,16 @@ class _CustomersScreenState extends State<CustomersScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    final data = {'name': name.text.trim(), 'notes': notes.text.trim()};
+    final data = {
+      'name': name.text.trim(),
+      'notes': notes.text.trim(),
+      'facebook_app_id': fbId.text.trim(),
+      'tiktok_client_key': ttKey.text.trim(),
+      if (fbSecret.text.trim().isNotEmpty)
+        'facebook_app_secret': fbSecret.text.trim(),
+      if (ttSecret.text.trim().isNotEmpty)
+        'tiktok_client_secret': ttSecret.text.trim(),
+    };
     final saved = await guard(context, () async {
       if (c == null) {
         await s.api('customers').create({
@@ -119,6 +173,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
                       [
                         '${campaigns.where((x) => x['customer_id'] == c['id']).length} campaign(s)',
                         '${accounts.where((x) => x['customer_id'] == c['id']).length} social account(s)',
+                        if ('${c['facebook_app_id']}'.isEmpty ||
+                            '${c['facebook_app_secret_hint']}'.isEmpty)
+                          'Meta app not set',
+                        if ('${c['tiktok_client_key']}'.isEmpty ||
+                            '${c['tiktok_client_secret_hint']}'.isEmpty)
+                          'TikTok app not set',
                         if ('${c['notes']}'.isNotEmpty) '${c['notes']}',
                       ].join(' · '),
                     ),

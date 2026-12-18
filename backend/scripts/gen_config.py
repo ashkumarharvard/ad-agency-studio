@@ -50,11 +50,13 @@ APIS = [
          update=("_ROW_.user = _USER_.id AND _REQ_.role IS NULL AND _REQ_.agency_id IS NULL"
                  " AND _REQ_.user IS NULL AND _REQ_.email IS NULL"),
          delete=f"{ADMIN} OR ({manager('_ROW_.agency_id')} AND _ROW_.role = 'artist')"),
-    dict(name="customers", table="customers", acl=["CREATE", "READ", "UPDATE", "DELETE"],
+    # Write-only: Meta/TikTok app secrets are never returned to the app; it reads customers_view.
+    dict(name="customers", table="customers", acl=["CREATE", "UPDATE", "DELETE"],
          create=f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}",
-         read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
          update=f"{manager('_ROW_.agency_id')} AND {same_agency()}",
          delete=manager("_ROW_.agency_id")),
+    dict(name="customers_view", table="customers_view", acl=["READ"],
+         read=f"{ADMIN} OR {member('_ROW_.agency_id')}"),
     dict(name="campaigns", table="campaigns", acl=["CREATE", "READ", "UPDATE", "DELETE"],
          create=(f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}"
                  f" AND {customer_of('_REQ_.customer_id', '_REQ_.agency_id')}"),

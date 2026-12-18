@@ -20,7 +20,7 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
       s.listAll('campaigns', filters: s.agencyFilter(), order: ['-created']),
       s.listAll('campaign_artists', filters: s.agencyFilter()),
       s.listAll('members', filters: s.agencyFilter(), order: ['email']),
-      s.listAll('customers', filters: s.agencyFilter(), order: ['name']),
+      s.listAll('customers_view', filters: s.agencyFilter(), order: ['name']),
     ]);
   }
 

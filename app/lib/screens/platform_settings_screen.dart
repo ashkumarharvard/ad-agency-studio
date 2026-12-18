@@ -13,20 +13,6 @@ const _fields = [
     false,
   ),
   ('stripe_webhook_secret', 'Stripe webhook signing secret', 'whsec_…', true),
-  (
-    'facebook_app_id',
-    'Meta app ID',
-    'For Facebook and Instagram "Connect account".',
-    false,
-  ),
-  ('facebook_app_secret', 'Meta app secret', '', true),
-  (
-    'tiktok_client_key',
-    'TikTok client key',
-    'For TikTok "Connect account".',
-    false,
-  ),
-  ('tiktok_client_secret', 'TikTok client secret', '', true),
   ('facebook_graph_base', 'Facebook Graph API base URL', '', false),
   ('tiktok_api_base', 'TikTok API base URL', '', false),
 ];
@@ -151,7 +137,8 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
                   SelectableText(
                     'Stripe webhook: $base/api/agency/stripe/webhook\n'
                     'Meta OAuth redirect: $base/api/agency/oauth/facebook/callback\n'
-                    'TikTok OAuth redirect: $base/api/agency/oauth/tiktok/callback',
+                    'TikTok OAuth redirect: $base/api/agency/oauth/tiktok/callback\n'
+                    'Register the OAuth redirects in every customer\'s Meta and TikTok app.',
                   ),
                 ],
               ),

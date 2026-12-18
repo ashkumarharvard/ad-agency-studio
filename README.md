@@ -8,7 +8,7 @@ all persistence, auth and role checks are TrailBase record APIs with SQL access 
 
 | Role | Can do |
 |------|--------|
-| Admin (TrailBase admin user) | Create agencies, enroll managers, set monthly fee / payment link, confirm payments, approve OpenRouter models for all agencies, platform settings (Stripe, Meta, TikTok, public URL) |
+| Admin (TrailBase admin user) | Create agencies, enroll managers, set monthly fee / payment link, confirm payments, approve OpenRouter models for all agencies, platform settings (Stripe, public URL) |
 | Manager | Enroll artists, agency customers, campaigns per customer + objectives + artist assignment, generate, view all usage/cost, social accounts per customer, billing, the agency's own OpenRouter key/credits |
 | Artist | Generate in assigned campaigns, shared library, own usage/cost only, schedule posts |
 
@@ -185,18 +185,22 @@ admin UI (`https://studio.example.com/_/admin/`) and tick *admin*.
 3. Paste the endpoint's signing secret (`whsec_…`) in **Platform settings**. Paid checkouts then mark the
    payment paid and keep the agency active; an hourly job marks lapsed agencies `past_due`.
 
+Each agency customer brings its own Meta and TikTok developer apps, so the steps below are done per
+customer, and every customer's app registers the same redirect URIs.
+
 **Meta (Facebook + Instagram):**
 1. Create a Meta app (Business type) with *Facebook Login for Business*; add redirect URI
    `https://studio.example.com/api/agency/oauth/facebook/callback`.
 2. Request permissions `pages_show_list, pages_manage_posts, pages_read_engagement, business_management,
    instagram_basic, instagram_content_publish` (needs Meta app review for other users' pages).
-3. Paste the app ID and secret in **Platform settings**. Managers pick a customer in **Social accounts** and use
+3. The manager pastes the app ID and secret into the customer on the **Customers** page, then picks the customer in **Social accounts** and use
    **Connect Facebook & Instagram**; every Page they manage and its linked Instagram business account are added to that customer.
 
 **TikTok:**
 1. Create a TikTok developer app with *Login Kit* and *Content Posting API*; redirect URI
    `https://studio.example.com/api/agency/oauth/tiktok/callback`; scopes `user.info.basic, video.publish, video.upload`.
-2. Paste the client key and secret in **Platform settings**. Managers pick a customer in **Social accounts** and use **Connect TikTok**.
+2. The manager pastes the client key and secret into the customer on the **Customers** page, then picks the customer in
+   **Social accounts** and uses **Connect TikTok**.
    Until TikTok audits the app, posts are limited to private visibility.
 
 **Scheduled posting:** the `publish-due-posts` job runs every minute inside TrailBase and publishes due
@@ -227,11 +231,12 @@ All configuration, including API keys, is entered in the app and stored in Trail
 | Secret | Entered by | Who can read it back |
 |--------|-----------|----------------------|
 | Agency OpenRouter key | Manager (**Settings**) | Members of that agency (generation runs in their browser) |
-| Stripe webhook secret, Meta app secret, TikTok client secret | Admin (**Platform settings**) | Nobody through the API; the Rust handlers only |
+| Stripe webhook secret | Admin (**Platform settings**) | Nobody through the API; the Rust handlers only |
+| Meta app secret, TikTok client secret (per customer) | Manager (**Customers**) | Nobody through the API; the Rust handlers only |
 | Social account access/refresh tokens | Manager (**Social accounts** or Connect) | Nobody through the API; the Rust handlers only |
 
-Write-only secrets have no read access rule: the app reads `platform_settings_view` and
-`social_accounts_view`, which show only a masked hint (`••••1234`) or a `token_saved` flag. Leaving a
+Write-only secrets have no read access rule: the app reads `platform_settings_view`,
+`customers_view` and `social_accounts_view`, which show only a masked hint (`••••1234`) or a `token_saved` flag. Leaving a
 secret field empty keeps the saved value. SQLite is not encrypted at rest, so protect the depot with file
 permissions and encrypted backups as above.
 

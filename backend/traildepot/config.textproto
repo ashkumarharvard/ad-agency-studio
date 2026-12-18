@@ -48,11 +48,16 @@ record_apis: [
   {
     name: "customers"
     table_name: "customers"
-    acl_authenticated: [CREATE, READ, UPDATE, DELETE]
+    acl_authenticated: [CREATE, UPDATE, DELETE]
     create_access_rule: "_REQ_.created_by = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id AND role = 'manager')"
-    read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id)"
     update_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id)"
     delete_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
+  },
+  {
+    name: "customers_view"
+    table_name: "customers_view"
+    acl_authenticated: [READ]
+    read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id)"
   },
   {
     name: "campaigns"
