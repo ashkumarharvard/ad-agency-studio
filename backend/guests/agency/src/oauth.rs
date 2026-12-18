@@ -1,5 +1,6 @@
 //! "Connect account" OAuth flows for Facebook/Instagram and TikTok.
 use base64::prelude::*;
+use sha2::{Digest, Sha256};
 use serde_json::{Value as Json, json};
 use trailbase_wasm::db::Value;
 use trailbase_wasm::http::{Html, HttpError, Json as JsonResp, Request, StatusCode};
@@ -59,6 +60,7 @@ pub async fn start(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
     return Err(http_err(StatusCode::PRECONDITION_FAILED, "An admin must set the public URL in Platform settings"));
   }
   let state = hex::encode(random_bytes(24));
+  let verifier = hex::encode(random_bytes(32));
   let redirect = redirect_uri(&st, flow);
   let url = match flow {
     "facebook" => {
@@ -80,6 +82,8 @@ pub async fn start(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
       if st.tiktok_client_key.is_empty() {
         return Err(http_err(StatusCode::PRECONDITION_FAILED, "An admin must configure the TikTok app in Platform settings"));
       }
+      // TikTok requires PKCE and expects the hex-encoded SHA-256 of the verifier.
+      let challenge = hex::encode(Sha256::digest(verifier.as_bytes()));
       url::Url::parse_with_params(
         TIKTOK_AUTHORIZE,
         &[
@@ -88,6 +92,8 @@ pub async fn start(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
           ("state", &state),
           ("scope", TIKTOK_SCOPES),
           ("response_type", "code"),
+          ("code_challenge", &challenge),
+          ("code_challenge_method", "S256"),
         ],
       )
     }
@@ -98,8 +104,8 @@ pub async fn start(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
     .await
     .map_err(internal)?;
   exec(
-    "INSERT INTO oauth_states (state, agency_id, user, platform) VALUES (?, ?, ?, ?)",
-    vec![txt(state), int(agency_id), Value::Blob(uid), txt(flow)],
+    "INSERT INTO oauth_states (state, agency_id, user, platform, code_verifier) VALUES (?, ?, ?, ?, ?)",
+    vec![txt(state), int(agency_id), Value::Blob(uid), txt(flow), txt(verifier)],
   )
   .await
   .map_err(internal)?;
@@ -126,7 +132,7 @@ async fn callback_inner(req: Request, st: R<Settings>) -> R<String> {
   let state = req.query_param("state").ok_or("missing state")?;
   let r = rows(
     "DELETE FROM oauth_states WHERE state = ? AND platform = ? AND created >= unixepoch() - ? \
-     RETURNING agency_id, user",
+     RETURNING agency_id, user, code_verifier",
     vec![txt(state), txt(flow), int(STATE_TTL)],
   )
   .await?;
@@ -140,7 +146,11 @@ async fn callback_inner(req: Request, st: R<Settings>) -> R<String> {
   if flow == "facebook" {
     facebook(&st, agency_id, user, &code, &redirect).await
   } else {
-    tiktok(&st, agency_id, user, &code, &redirect).await
+    let verifier = match r.get(2) {
+      Some(Value::Text(v)) => v.clone(),
+      _ => String::new(),
+    };
+    tiktok(&st, agency_id, user, &code, &redirect, &verifier).await
   }
 }
 
@@ -202,7 +212,14 @@ async fn facebook(st: &Settings, agency_id: i64, user: Vec<u8>, code: &str, redi
   Ok(format!("Connected {fb} Facebook page(s) and {ig} Instagram account(s)."))
 }
 
-async fn tiktok(st: &Settings, agency_id: i64, user: Vec<u8>, code: &str, redirect: &str) -> R<String> {
+async fn tiktok(
+  st: &Settings,
+  agency_id: i64,
+  user: Vec<u8>,
+  code: &str,
+  redirect: &str,
+  verifier: &str,
+) -> R<String> {
   let v = net::post_form(
     &format!("{}/v2/oauth/token/", st.tiktok),
     &[
@@ -211,6 +228,7 @@ async fn tiktok(st: &Settings, agency_id: i64, user: Vec<u8>, code: &str, redire
       ("code", code),
       ("grant_type", "authorization_code"),
       ("redirect_uri", redirect),
+      ("code_verifier", verifier),
     ],
   )
   .await?

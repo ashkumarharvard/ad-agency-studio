@@ -76,7 +76,9 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     s, html = raw("GET", cb)
     expect("oauth state cannot be reused", 200 if b"expired" in html else 500, True)
     s, b = call("POST", "/api/agency/oauth/tiktok/start", {"agency_id": agency}, mgr)
-    state = urllib.parse.parse_qs(urllib.parse.urlparse(b["url"]).query)["state"][0]
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(b["url"]).query)
+    state = q["state"][0]
+    expect("tiktok authorize url uses PKCE", 200 if q.get("code_challenge_method") == ["S256"] and len(q.get("code_challenge", [""])[0]) == 64 else 500, True)
     s, html = raw("GET", f"{base}/api/agency/oauth/tiktok/callback?code=xyz&state={state}")
     expect("tiktok callback connects account", 200 if b"Brand TikTok" in html else 500, True)
 
