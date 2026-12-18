@@ -64,6 +64,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
     final defaultModel = s.agency?['default_${kind.name}_model'] as String?;
     setState(() {
       _kind = kind;
+      _result = null;
+      _saved = null;
       _models = _modelCache[kind] ?? [];
       _modelError = null;
       _model.text = defaultModel ?? '';

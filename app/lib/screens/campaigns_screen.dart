@@ -120,8 +120,19 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
     if (saved) _reload();
   }
 
-  Future<void> _assign(Rec c, List<Rec> assigned, List<Rec> artists) async {
+  Future<void> _assign(Rec c, List<Rec> assigned) async {
     final s = AppScope.read(context);
+    List<Rec> artists;
+    try {
+      artists = (await s.listAll('members',
+              filters: s.agencyFilter(), order: ['email']))
+          .where((m) => m['role'] == 'artist')
+          .toList();
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    }
+    if (!mounted) return;
     final selected = assigned.map((a) => a['user'] as String).toSet();
     final initial = {...selected};
     final ok = await showDialog<bool>(
@@ -188,7 +199,6 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
           final campaigns = d[0];
           final links = d[1];
           final members = d[2];
-          final artists = members.where((m) => m['role'] == 'artist').toList();
           String emailOf(String user) =>
               '${members.where((m) => m['user'] == user).firstOrNull?['email'] ?? 'unknown'}';
           if (campaigns.isEmpty) {
@@ -260,7 +270,7 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
                               Chip(label: Text(emailOf(a['user']))),
                             if (s.isManager)
                               TextButton.icon(
-                                onPressed: () => _assign(c, assigned, artists),
+                                onPressed: () => _assign(c, assigned),
                                 icon: const Icon(Icons.group_add_outlined),
                                 label: const Text('Assign artists'),
                               ),

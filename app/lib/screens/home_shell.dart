@@ -116,7 +116,7 @@ class _HomeShellState extends State<HomeShell> {
     );
 
     final body = KeyedSubtree(
-      key: ValueKey('${current.label}-${s.agencyId}'),
+      key: ValueKey('${current.label}-${s.agencyId}-${s.refreshTick}'),
       child: current.build(),
     );
 

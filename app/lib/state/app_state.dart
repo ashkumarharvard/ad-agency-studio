@@ -27,6 +27,9 @@ class AppState extends ChangeNotifier {
   Rec? agency;
   bool loading = true;
 
+  /// Bumped on every refresh so open screens reload their data.
+  int refreshTick = 0;
+
   Role? get role {
     if (agency == null) return isAdmin ? Role.admin : null;
     final m = memberships.where((m) => m['agency_id'] == agency!['id']);
@@ -133,6 +136,7 @@ class AppState extends ChangeNotifier {
             .toList();
     agency = selectable.where((a) => a['id'] == prevId).firstOrNull ??
         (isAdmin ? null : selectable.firstOrNull);
+    refreshTick++;
     notifyListeners();
   }
 
