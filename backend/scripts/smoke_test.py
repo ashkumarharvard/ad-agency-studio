@@ -6,7 +6,8 @@ import sys
 import urllib.error
 import urllib.request
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:4000"
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+BASE = ARGS[0] if ARGS else "http://127.0.0.1:4000"
 PW = "devpassword123"
 failures = []
 
@@ -95,6 +96,45 @@ expect("artist cannot see payments", 200 if count("payments", art) == 0 else 500
 s, other = create("agencies", {"name": "Other Co"}, admin)
 expect("manager cannot see other agency", 200 if count("agencies", mgr) == 1 else 500, True)
 expect("admin sees all agencies", 200 if count("agencies", admin) == 2 else 500, True)
+
+# --- Platform settings, model filters and effective OpenRouter key ---
+expect("manager cannot read platform settings", 200 if count("platform_settings", mgr) == 0 else 500, True)
+expect("manager cannot update platform settings", call("PATCH", "/api/records/v1/platform_settings/1", {"openrouter_key": "sk-or-x"}, mgr)[0], False)
+s, ps = call("GET", "/api/records/v1/platform_settings/1", None, admin)
+expect("fake OpenRouter key is pre-filled", 200 if s == 200 and ps["openrouter_key"] == "sk-or-v1-FAKE-KEY-REPLACE-ME" else 500, True)
+expect("artist reads approved models", 200 if count("model_filters", art) == 3 else 500, True)
+expect("artist cannot approve models", create("model_filters", {"kind": "text", "model_id": "x/y"}, art)[0], False)
+s, mf = create("model_filters", {"kind": "text", "model_id": "anthropic/claude-3.5-haiku"}, admin)
+expect("admin approves model", s, True)
+expect("duplicate approval rejected", create("model_filters", {"kind": "text", "model_id": "anthropic/claude-3.5-haiku"}, admin)[0], False)
+expect("admin removes model", call("DELETE", f"/api/records/v1/model_filters/{mf}", None, admin)[0], True)
+s, k = call("GET", f"/api/records/v1/agency_openrouter/{agency}", None, art)
+expect("artist gets agency key", 200 if s == 200 and k["openrouter_key"] == "sk-test" and k["key_source"] == "agency" else 500, True)
+s, k = call("GET", f"/api/records/v1/agency_openrouter/{other}", None, admin)
+expect("agency without key falls back to platform key", 200 if s == 200 and k["key_source"] == "platform" else 500, True)
+expect("artist cannot read other agency key", call("GET", f"/api/records/v1/agency_openrouter/{other}", None, art)[0], False)
+
+# --- Save-on-confirm: usage first, content linked later ---
+s, u = create("usage_records", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "model": "m", "total_tokens": 3, "cost": 0.001}, art)
+expect("artist records unsaved generation usage", s, True)
+s, saved = create("contents", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "Hello"}, art)
+expect("artist links usage to saved content", call("PATCH", f"/api/records/v1/usage_records/{u}", {"content_id": int(saved)}, art)[0], True)
+expect("artist cannot change recorded cost", call("PATCH", f"/api/records/v1/usage_records/{u}", {"cost": 0}, art)[0], False)
+expect("manager cannot edit artist usage", call("PATCH", f"/api/records/v1/usage_records/{u}", {"content_id": int(content)}, mgr)[0], False)
+s, up = create("contents", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "source": "uploaded", "model": "upload", "prompt": "My copy", "text_output": "Custom text"}, art)
+expect("artist uploads custom content", s, True)
+expect("invalid source rejected", create("contents", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "source": "x", "model": "upload", "prompt": "p"}, art)[0], False)
+
+# --- Schedules: users cannot fake publishing results ---
+s, sched = call("GET", "/api/records/v1/schedules", None, art)
+sid = sched["records"][0]["id"]
+expect("artist cannot mark post as posted", call("PATCH", f"/api/records/v1/schedules/{sid}", {"status": "posted"}, art)[0], False)
+expect("artist cannot set external post id", call("PATCH", f"/api/records/v1/schedules/{sid}", {"external_post_id": "x"}, art)[0], False)
+expect("artist reschedules post", call("PATCH", f"/api/records/v1/schedules/{sid}", {"scheduled_at": 1900000100}, art)[0], True)
+
+if "--handlers" in sys.argv:
+    import handler_checks
+    handler_checks.run(call, create, count, expect, admin, mgr, art, int(agency), int(content), BASE)
 
 print(f"\n{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

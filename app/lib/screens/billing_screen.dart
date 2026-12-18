@@ -19,7 +19,11 @@ class _BillingScreenState extends State<BillingScreen> {
 
   Future<List<Rec>> _loadPayments() {
     final s = AppScope.read(context);
-    return s.listAll('payments', filters: s.agencyFilter(), order: ['-created']);
+    return s.listAll(
+      'payments',
+      filters: s.agencyFilter(),
+      order: ['-created'],
+    );
   }
 
   Future<Map<String, dynamic>> _loadCredits() async {
@@ -39,16 +43,20 @@ class _BillingScreenState extends State<BillingScreen> {
     final a = s.agency!;
     final link = a['payment_link'] as String?;
     if (link == null || link.isEmpty) {
-      showError(context,
-          'Card payments are not configured for this agency yet. Contact the service admin.');
+      showError(
+        context,
+        'Card payments are not configured for this agency yet. Contact the service admin.',
+      );
       return;
     }
     final period = DateFormat('yyyy-MM').format(DateTime.now());
-    final uri = Uri.parse(link).replace(queryParameters: {
-      ...Uri.parse(link).queryParameters,
-      'prefilled_email': s.email,
-      'client_reference_id': 'agency-${a['id']}-$period',
-    });
+    final uri = Uri.parse(link).replace(
+      queryParameters: {
+        ...Uri.parse(link).queryParameters,
+        'prefilled_email': s.email,
+        'client_reference_id': 'agency-${a['id']}-$period',
+      },
+    );
     final ok = await guard(context, () async {
       await s.api('payments').create({
         'agency_id': a['id'],
@@ -70,101 +78,127 @@ class _BillingScreenState extends State<BillingScreen> {
     final theme = Theme.of(context);
     return PageScaffold(
       title: 'Billing & credits',
-      child: ListView(padding: const EdgeInsets.all(16), children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  Text('Service subscription', style: theme.textTheme.titleMedium),
-                  const SizedBox(width: 12),
-                  StatusChip('${a['subscription_status']}'),
-                ]),
-                const SizedBox(height: 8),
-                Text('Monthly fee: ${money(a['monthly_fee'])}'),
-                Text('Paid until: ${fmtDate(a['paid_until'])}'),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _payMonthly,
-                  icon: const Icon(Icons.credit_card),
-                  label: Text('Pay ${money(a['monthly_fee'])} by card'),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                    'Opens the secure card checkout. The subscription becomes active once the payment is confirmed.',
-                    style: theme.textTheme.bodySmall),
-                const Divider(height: 32),
-                Text('Payment history', style: theme.textTheme.titleSmall),
-                FutureView<List<Rec>>(
-                  future: _payments,
-                  builder: (context, rows) => rows.isEmpty
-                      ? const Padding(
-                          padding: EdgeInsets.all(8),
-                          child: Text('No payments yet.'))
-                      : Column(children: [
-                          for (final p in rows)
-                            ListTile(
-                              dense: true,
-                              title: Text('${p['period']} · ${money(p['amount'])}'),
-                              subtitle: Text(fmtDateTime(p['created'])),
-                              trailing: StatusChip('${p['status']}'),
-                            ),
-                        ]),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('OpenRouter credits', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                if (s.openRouter == null)
-                  const Text('Add an OpenRouter API key in Settings to see usage.')
-                else
-                  FutureView<Map<String, dynamic>>(
-                    future: _credits,
-                    onRetry: () => setState(() => _credits = _loadCredits()),
-                    builder: (context, c) {
-                      final key = c['key'] as Map? ?? {};
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (c['total'] != null) ...[
-                            Text(
-                                'Account balance: ${money((c['total'] as double) - (c['used'] as double))}'),
-                            Text(
-                                'Purchased ${money(c['total'])} · used ${money(c['used'])}'),
-                          ],
-                          Text('This key has spent ${money(key['usage'] ?? 0)}'
-                              '${key['limit'] != null ? ' of its ${money(key['limit'])} limit (${money(key['limit_remaining'] ?? 0)} left)' : ''}'),
-                        ],
-                      );
-                    },
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'Service subscription',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(width: 12),
+                      StatusChip('${a['subscription_status']}'),
+                    ],
                   ),
-                const SizedBox(height: 12),
-                FilledButton.tonalIcon(
-                  onPressed: () => launchUrl(Uri.parse(openRouterCreditsPage),
-                      webOnlyWindowName: '_blank'),
-                  icon: const Icon(Icons.add_card),
-                  label: const Text('Buy more OpenRouter credits'),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                    'OpenRouter sells credits through its own checkout; credits apply to the account that owns this agency\'s API key.',
-                    style: theme.textTheme.bodySmall),
-              ],
+                  const SizedBox(height: 8),
+                  Text('Monthly fee: ${money(a['monthly_fee'])}'),
+                  Text('Paid until: ${fmtDate(a['paid_until'])}'),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: _payMonthly,
+                    icon: const Icon(Icons.credit_card),
+                    label: Text('Pay ${money(a['monthly_fee'])} by card'),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Opens the secure Stripe checkout. The subscription becomes active automatically once Stripe confirms the payment.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const Divider(height: 32),
+                  Text('Payment history', style: theme.textTheme.titleSmall),
+                  FutureView<List<Rec>>(
+                    future: _payments,
+                    builder: (context, rows) => rows.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Text('No payments yet.'),
+                          )
+                        : Column(
+                            children: [
+                              for (final p in rows)
+                                ListTile(
+                                  dense: true,
+                                  title: Text(
+                                    '${p['period']} · ${money(p['amount'])}',
+                                  ),
+                                  subtitle: Text(fmtDateTime(p['created'])),
+                                  trailing: StatusChip('${p['status']}'),
+                                ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ]),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'OpenRouter credits',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  if (s.openRouter == null)
+                    const Text(
+                      'Add an OpenRouter API key in Settings to see usage.',
+                    )
+                  else
+                    FutureView<Map<String, dynamic>>(
+                      future: _credits,
+                      onRetry: () => setState(() => _credits = _loadCredits()),
+                      builder: (context, c) {
+                        final key = c['key'] as Map? ?? {};
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (c['total'] != null) ...[
+                              Text(
+                                'Account balance: ${money((c['total'] as double) - (c['used'] as double))}',
+                              ),
+                              Text(
+                                'Purchased ${money(c['total'])} · used ${money(c['used'])}',
+                              ),
+                            ],
+                            Text(
+                              'This key has spent ${money(key['usage'] ?? 0)}'
+                              '${key['limit'] != null ? ' of its ${money(key['limit'])} limit (${money(key['limit_remaining'] ?? 0)} left)' : ''}',
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  const SizedBox(height: 12),
+                  FilledButton.tonalIcon(
+                    onPressed: () => launchUrl(
+                      Uri.parse(openRouterCreditsPage),
+                      webOnlyWindowName: '_blank',
+                    ),
+                    icon: const Icon(Icons.add_card),
+                    label: const Text('Buy more OpenRouter credits'),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'OpenRouter sells credits through its own checkout; credits apply to the account that owns this agency\'s API key.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

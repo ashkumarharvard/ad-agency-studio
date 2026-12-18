@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:trailbase/trailbase.dart';
 
 import '../services/openrouter.dart';
 import '../state/app_state.dart';
@@ -29,7 +30,12 @@ class _GenerateScreenState extends State<GenerateScreen> {
   bool _busy = false;
   String? _progress;
   GenerationResult? _result;
+
+  /// Unsaved content record for the current result; saved only on confirmation.
+  Rec? _pending;
+  int? _usageId;
   Rec? _saved;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -41,18 +47,30 @@ class _GenerateScreenState extends State<GenerateScreen> {
   Future<void> _loadCampaigns() async {
     final s = AppScope.read(context);
     try {
-      final all = await s.listAll('campaigns',
-          filters: s.agencyFilter(), order: ['-created']);
-      final links = await s.listAll('campaign_artists', filters: s.agencyFilter());
+      final all = await s.listAll(
+        'campaigns',
+        filters: s.agencyFilter(),
+        order: ['-created'],
+      );
+      final links = await s.listAll(
+        'campaign_artists',
+        filters: s.agencyFilter(),
+      );
       final mine = s.isManager
           ? all
           : all
-              .where((c) => links.any(
-                  (l) => l['campaign_id'] == c['id'] && l['user'] == s.userId))
-              .toList();
+                .where(
+                  (c) => links.any(
+                    (l) => l['campaign_id'] == c['id'] && l['user'] == s.userId,
+                  ),
+                )
+                .toList();
       if (mounted) {
-        setState(() => _campaigns =
-            mine.where((c) => c['status'] != 'completed').toList());
+        setState(
+          () => _campaigns = mine
+              .where((c) => c['status'] != 'completed')
+              .toList(),
+        );
       }
     } catch (e) {
       if (mounted) showError(context, e);
@@ -61,29 +79,45 @@ class _GenerateScreenState extends State<GenerateScreen> {
 
   Future<void> _selectKind(ContentKind kind) async {
     final s = AppScope.read(context);
-    final defaultModel = s.agency?['default_${kind.name}_model'] as String?;
     setState(() {
       _kind = kind;
-      _result = null;
-      _saved = null;
-      _models = _modelCache[kind] ?? [];
+      _clearResult();
       _modelError = null;
-      _model.text = defaultModel ?? '';
     });
+    _applyModels(s);
     if (_modelCache[kind] != null) return;
     try {
-      final models = await OpenRouterService.listModels(kind);
-      _modelCache[kind] = models;
-      if (!mounted || _kind != kind) return;
-      setState(() {
-        _models = models;
-        if (_model.text.isEmpty && models.isNotEmpty) {
-          _model.text = models.first.id;
-        }
-      });
+      _modelCache[kind] = await OpenRouterService.listModels(kind);
+      if (mounted && _kind == kind) setState(() => _applyModels(s));
     } catch (e) {
-      if (mounted) setState(() => _modelError = errorText(e));
+      // The approved IDs are still usable without the catalog's names and prices.
+      if (mounted)
+        setState(
+          () => _modelError = 'Model details unavailable: ${errorText(e)}',
+        );
     }
+  }
+
+  /// Offers only the models a platform admin approved for the selected media type.
+  void _applyModels(AppState s) {
+    final approved = s.approvedModels[_kind] ?? const [];
+    _models = OpenRouterModel.approved(
+      _modelCache[_kind] ?? const [],
+      approved,
+    );
+    final preferred = s.agency?['default_${_kind.name}_model'] as String?;
+    _model.text = approved.contains(_model.text)
+        ? _model.text
+        : approved.contains(preferred)
+        ? preferred!
+        : (approved.firstOrNull ?? '');
+  }
+
+  void _clearResult() {
+    _result = null;
+    _pending = null;
+    _usageId = null;
+    _saved = null;
   }
 
   Rec? get _campaign =>
@@ -95,39 +129,55 @@ class _GenerateScreenState extends State<GenerateScreen> {
     final prompt = _prompt.text.trim();
     final model = _model.text.trim();
     if (or == null) {
-      showError(context, 'The agency manager must add an OpenRouter API key in Settings.');
+      showError(
+        context,
+        'The agency manager must add an OpenRouter API key in Settings.',
+      );
       return;
     }
     if (prompt.isEmpty || model.isEmpty) {
       showError(context, 'Choose a model and enter a prompt.');
       return;
     }
+    if (!(s.approvedModels[_kind] ?? const []).contains(model)) {
+      showError(
+        context,
+        'Choose one of the models approved by the platform admin.',
+      );
+      return;
+    }
     final c = _campaign;
     final context0 = c == null
         ? null
         : 'You are creating advertising content for the campaign "${c['name']}".\n'
-            'Campaign objective: ${c['objective']}';
-    final fullPrompt =
-        context0 == null ? prompt : '$context0\n\nRequest: $prompt';
+              'Campaign objective: ${c['objective']}';
+    final fullPrompt = context0 == null
+        ? prompt
+        : '$context0\n\nRequest: $prompt';
 
     setState(() {
       _busy = true;
-      _result = null;
-      _saved = null;
+      _clearResult();
       _progress = 'Generating…';
     });
     try {
       final result = switch (_kind) {
-        ContentKind.text => await or.generateText(model, prompt, system: context0),
+        ContentKind.text => await or.generateText(
+          model,
+          prompt,
+          system: context0,
+        ),
         ContentKind.image => await or.generateImage(model, fullPrompt),
-        ContentKind.video => await or.generateVideo(model, fullPrompt,
-            duration: _duration,
-            aspectRatio: _aspect,
-            onProgress: (p) {
-              if (mounted) setState(() => _progress = 'Video job: $p');
-            }),
+        ContentKind.video => await or.generateVideo(
+          model,
+          fullPrompt,
+          duration: _duration,
+          aspectRatio: _aspect,
+          onProgress: (p) {
+            if (mounted) setState(() => _progress = 'Video job: $p');
+          },
+        ),
       };
-      if (mounted) setState(() => _progress = 'Saving to agency library…');
       final ext = result.mimeType == 'video/mp4'
           ? 'mp4'
           : (result.mimeType ?? 'image/png').split('/').last;
@@ -137,50 +187,88 @@ class _GenerateScreenState extends State<GenerateScreen> {
         'user': s.userId,
         'author_email': s.email,
         'kind': _kind.name,
+        'source': 'generated',
         'model': model,
         'prompt': prompt,
         'full_prompt': fullPrompt,
         'text_output': result.text,
         if (result.bytes != null)
           'file': {
-            'filename': '${_kind.name}-${DateTime.now().millisecondsSinceEpoch}.$ext',
+            'filename':
+                '${_kind.name}-${DateTime.now().millisecondsSinceEpoch}.$ext',
             'content_type': result.mimeType,
             'data': base64Encode(result.bytes!),
           },
       };
-      final id = recordIdInt(await s.api('contents').create(record));
+      // OpenRouter bills every generation, so usage is recorded even if the
+      // result is discarded. It is linked to the content once saved.
       final u = result.usage;
-      await s.api('usage_records').create({
-        'agency_id': s.agencyId,
-        'content_id': id,
-        'campaign_id': c?['id'],
-        'user': s.userId,
-        'user_email': s.email,
-        'kind': _kind.name,
-        'model': model,
-        'prompt_tokens': u.promptTokens,
-        'completion_tokens': u.completionTokens,
-        'total_tokens': u.totalTokens == 0
-            ? u.promptTokens + u.completionTokens
-            : u.totalTokens,
-        'cost': u.cost,
-        'generation_id': u.generationId,
-      });
+      final usageId = recordIdInt(
+        await s.api('usage_records').create({
+          'agency_id': s.agencyId,
+          'campaign_id': c?['id'],
+          'user': s.userId,
+          'user_email': s.email,
+          'kind': _kind.name,
+          'model': model,
+          'prompt_tokens': u.promptTokens,
+          'completion_tokens': u.completionTokens,
+          'total_tokens': u.totalTokens == 0
+              ? u.promptTokens + u.completionTokens
+              : u.totalTokens,
+          'cost': u.cost,
+          'generation_id': u.generationId,
+        }),
+      );
       if (mounted) {
         setState(() {
           _result = result;
-          _saved = {...record, 'id': id, 'file': result.bytes == null ? null : {'content_type': result.mimeType}};
+          _pending = record;
+          _usageId = usageId;
         });
-        showInfo(context, 'Saved to the shared library');
       }
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
-      if (mounted) setState(() {
-        _busy = false;
-        _progress = null;
-      });
+      if (mounted)
+        setState(() {
+          _busy = false;
+          _progress = null;
+        });
     }
+  }
+
+  Future<void> _save() async {
+    final s = AppScope.read(context);
+    final record = _pending;
+    if (record == null) return;
+    setState(() => _saving = true);
+    final ok = await guard(context, () async {
+      final id = recordIdInt(await s.api('contents').create(record));
+      if (_usageId != null) {
+        await s.api('usage_records').update(RecordId.integer(_usageId!), {
+          'content_id': id,
+        });
+      }
+      if (mounted) {
+        setState(() {
+          _saved = {'id': id};
+          _pending = null;
+        });
+      }
+    }, success: 'Saved to the shared library');
+    if (!ok && mounted) setState(() {});
+    if (mounted) setState(() => _saving = false);
+  }
+
+  Future<void> _discard() async {
+    if (!await confirm(
+      context,
+      'Discard this result? It will not be saved to the library. Its cost is still recorded.',
+    )) {
+      return;
+    }
+    if (mounted) setState(_clearResult);
   }
 
   @override
@@ -196,23 +284,27 @@ class _GenerateScreenState extends State<GenerateScreen> {
             child: const Padding(
               padding: EdgeInsets.all(12),
               child: Text(
-                  'No OpenRouter API key is configured for this agency. A manager can add one in Settings.'),
+                'No OpenRouter API key is configured. A manager can add one in Settings, or the platform admin can set a shared key.',
+              ),
             ),
           ),
         SegmentedButton<ContentKind>(
           segments: const [
             ButtonSegment(
-                value: ContentKind.text,
-                icon: Icon(Icons.notes),
-                label: Text('Text')),
+              value: ContentKind.text,
+              icon: Icon(Icons.notes),
+              label: Text('Text'),
+            ),
             ButtonSegment(
-                value: ContentKind.image,
-                icon: Icon(Icons.image_outlined),
-                label: Text('Image')),
+              value: ContentKind.image,
+              icon: Icon(Icons.image_outlined),
+              label: Text('Image'),
+            ),
             ButtonSegment(
-                value: ContentKind.video,
-                icon: Icon(Icons.movie_outlined),
-                label: Text('Video')),
+              value: ContentKind.video,
+              icon: Icon(Icons.movie_outlined),
+              label: Text('Video'),
+            ),
           ],
           selected: {_kind},
           onSelectionChanged: _busy ? null : (v) => _selectKind(v.first),
@@ -221,7 +313,9 @@ class _GenerateScreenState extends State<GenerateScreen> {
         DropdownButtonFormField<int?>(
           initialValue: _campaignId,
           decoration: const InputDecoration(
-              labelText: 'Campaign', border: OutlineInputBorder()),
+            labelText: 'Campaign',
+            border: OutlineInputBorder(),
+          ),
           items: [
             const DropdownMenuItem(value: null, child: Text('No campaign')),
             for (final c in _campaigns)
@@ -232,8 +326,10 @@ class _GenerateScreenState extends State<GenerateScreen> {
         if (_campaign != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text('Objective added as context: ${_campaign!['objective']}',
-                style: theme.textTheme.bodySmall),
+            child: Text(
+              'Objective added as context: ${_campaign!['objective']}',
+              style: theme.textTheme.bodySmall,
+            ),
           ),
         const SizedBox(height: 16),
         LayoutBuilder(
@@ -244,48 +340,58 @@ class _GenerateScreenState extends State<GenerateScreen> {
             requestFocusOnTap: true,
             menuHeight: 360,
             label: const Text('OpenRouter model'),
-            helperText: _modelError ?? '${_models.length} models available',
+            helperText: _models.isEmpty
+                ? 'No ${_kind.name} models approved yet. Ask the platform admin.'
+                : _modelError ??
+                      '${_models.length} approved ${_kind.name} models',
             dropdownMenuEntries: [
               for (final m in _models)
                 DropdownMenuEntry(
-                    value: m.id,
-                    label: m.id,
-                    labelWidget: Text(m.name),
-                    trailingIcon: m.pricing.isEmpty
-                        ? null
-                        : Text(m.pricing, style: theme.textTheme.bodySmall)),
+                  value: m.id,
+                  label: m.id,
+                  labelWidget: Text(m.name),
+                  trailingIcon: m.pricing.isEmpty
+                      ? null
+                      : Text(m.pricing, style: theme.textTheme.bodySmall),
+                ),
             ],
           ),
         ),
         if (_kind == ContentKind.video) ...[
           const SizedBox(height: 16),
-          Row(children: [
-            Expanded(
-              child: DropdownButtonFormField<int>(
-                initialValue: _duration,
-                decoration: const InputDecoration(
-                    labelText: 'Duration (s)', border: OutlineInputBorder()),
-                items: [
-                  for (final d in [4, 5, 6, 8, 10])
-                    DropdownMenuItem(value: d, child: Text('$d')),
-                ],
-                onChanged: (v) => setState(() => _duration = v!),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<int>(
+                  initialValue: _duration,
+                  decoration: const InputDecoration(
+                    labelText: 'Duration (s)',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final d in [4, 5, 6, 8, 10])
+                      DropdownMenuItem(value: d, child: Text('$d')),
+                  ],
+                  onChanged: (v) => setState(() => _duration = v!),
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                initialValue: _aspect,
-                decoration: const InputDecoration(
-                    labelText: 'Aspect ratio', border: OutlineInputBorder()),
-                items: [
-                  for (final a in ['16:9', '9:16', '1:1'])
-                    DropdownMenuItem(value: a, child: Text(a)),
-                ],
-                onChanged: (v) => setState(() => _aspect = v!),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _aspect,
+                  decoration: const InputDecoration(
+                    labelText: 'Aspect ratio',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final a in ['16:9', '9:16', '1:1'])
+                      DropdownMenuItem(value: a, child: Text(a)),
+                  ],
+                  onChanged: (v) => setState(() => _aspect = v!),
+                ),
               ),
-            ),
-          ]),
+            ],
+          ),
         ],
         const SizedBox(height: 16),
         TextField(
@@ -305,7 +411,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
               ? const SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2))
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
               : const Icon(Icons.auto_awesome),
           label: Padding(
             padding: const EdgeInsets.all(12),
@@ -325,22 +432,55 @@ class _GenerateScreenState extends State<GenerateScreen> {
                 children: [
                   Text('Result', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 8),
-                  Wrap(spacing: 16, children: [
-                    Text('Tokens: ${tokens(_result!.usage.totalTokens == 0 ? _result!.usage.promptTokens + _result!.usage.completionTokens : _result!.usage.totalTokens)}'),
-                    Text('Cost: ${money(_result!.usage.cost)}'),
-                  ]),
+                  Wrap(
+                    spacing: 16,
+                    children: [
+                      Text(
+                        'Tokens: ${tokens(_result!.usage.totalTokens == 0 ? _result!.usage.promptTokens + _result!.usage.completionTokens : _result!.usage.totalTokens)}',
+                      ),
+                      Text('Cost: ${money(_result!.usage.cost)}'),
+                    ],
+                  ),
                   const Divider(),
                   if (_result!.text != null) SelectableText(_result!.text!),
                   if (_result!.bytes != null && _kind == ContentKind.image)
                     Image.memory(_result!.bytes!),
                   if (_result!.bytes != null && _kind == ContentKind.video)
                     BytesVideo(bytes: _result!.bytes!),
+                  const SizedBox(height: 12),
                   if (_saved != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text('Saved to library as #${_saved!['id']}',
-                          style: theme.textTheme.bodySmall),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.check_circle,
+                          color: theme.colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text('Saved to library as #${_saved!['id']}'),
+                      ],
+                    )
+                  else if (_pending != null) ...[
+                    Text(
+                      'Not saved yet. Save it to share it with your agency.',
+                      style: theme.textTheme.bodySmall,
                     ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _saving ? null : _save,
+                          icon: const Icon(Icons.save_alt),
+                          label: const Text('Save to library'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _saving ? null : _discard,
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('Discard'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -348,22 +488,34 @@ class _GenerateScreenState extends State<GenerateScreen> {
 
     return PageScaffold(
       title: 'Generate content',
-      child: LayoutBuilder(builder: (context, c) {
-        if (c.maxWidth > 1000) {
-          return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(
-                width: 460,
-                child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16), child: form)),
-            Expanded(
-                child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16), child: result)),
-          ]);
-        }
-        return ListView(
+      child: LayoutBuilder(
+        builder: (context, c) {
+          if (c.maxWidth > 1000) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 460,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: form,
+                  ),
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: result,
+                  ),
+                ),
+              ],
+            );
+          }
+          return ListView(
             padding: const EdgeInsets.all(16),
-            children: [form, const SizedBox(height: 16), result]);
-      }),
+            children: [form, const SizedBox(height: 16), result],
+          );
+        },
+      ),
     );
   }
 }

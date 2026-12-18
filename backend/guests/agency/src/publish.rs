@@ -1,0 +1,308 @@
+//! Publishes due calendar posts to Facebook, Instagram and TikTok.
+use serde_json::{Value as Json, json};
+use trailbase_wasm::db::Value;
+use trailbase_wasm::http::{HttpError, Method, Request, StatusCode};
+use trailbase_wasm::time::{Duration, Timer};
+use wstd::http::Body;
+
+use crate::net::{self, hmac_hex, hmac_verify};
+use crate::util::{R, Settings, exec, http_err, i, int, internal, now, rows, s, settings, txt};
+
+pub async fn run_due() -> String {
+  let _ = exec(
+    "UPDATE schedules SET status = 'failed', error = 'Publishing did not finish; schedule it again' \
+     WHERE status = 'publishing' AND attempted_at < unixepoch() - 1800",
+    vec![],
+  )
+  .await;
+  // Claiming atomically keeps overlapping job runs from posting twice.
+  let claimed = match rows(
+    "UPDATE schedules SET status = 'publishing', attempted_at = unixepoch(), error = NULL \
+     WHERE id IN (SELECT id FROM schedules WHERE status = 'scheduled' AND scheduled_at <= unixepoch() \
+     ORDER BY scheduled_at LIMIT 25) RETURNING id",
+    vec![],
+  )
+  .await
+  {
+    Ok(r) => r,
+    Err(e) => return format!("claim failed: {e}"),
+  };
+  if claimed.is_empty() {
+    return "nothing due".into();
+  }
+  let st = settings().await;
+  let (mut ok, mut failed) = (0, 0);
+  for row in claimed {
+    let id = i(row.first());
+    let result = match &st {
+      Ok(st) => publish_one(st, id).await,
+      Err(e) => Err(e.clone()),
+    };
+    let update = match result {
+      Ok(post_id) => {
+        ok += 1;
+        exec(
+          "UPDATE schedules SET status = 'posted', external_post_id = ?, posted_at = unixepoch(), \
+           error = NULL WHERE id = ?",
+          vec![txt(post_id), int(id)],
+        )
+        .await
+      }
+      Err(e) => {
+        failed += 1;
+        log::warn!("schedule {id} failed: {e}");
+        exec("UPDATE schedules SET status = 'failed', error = ? WHERE id = ?", vec![txt(e), int(id)]).await
+      }
+    };
+    if let Err(e) = update {
+      log::warn!("schedule {id}: {e}");
+    }
+  }
+  format!("published {ok}, failed {failed}")
+}
+
+struct Post {
+  caption: String,
+  kind: String,
+  text_output: String,
+  file: String,
+  content_id: i64,
+  platform: String,
+  target: String,
+  token: String,
+  account_id: i64,
+  refresh_token: String,
+  token_expires: i64,
+}
+
+async fn publish_one(st: &Settings, id: i64) -> R<String> {
+  let r = rows(
+    "SELECT s.caption, c.kind, COALESCE(c.text_output, ''), COALESCE(c.file, ''), c.id, a.platform, \
+     COALESCE(a.external_id, ''), COALESCE(a.access_token, ''), a.id, COALESCE(a.refresh_token, ''), \
+     COALESCE(a.token_expires, 0) \
+     FROM schedules s JOIN contents c ON c.id = s.content_id \
+     JOIN social_accounts a ON a.id = s.social_account_id WHERE s.id = ?",
+    vec![int(id)],
+  )
+  .await?;
+  let r = r.into_iter().next().ok_or("Content or social account no longer exists")?;
+  let mut p = Post {
+    caption: s(r.first()),
+    kind: s(r.get(1)),
+    text_output: s(r.get(2)),
+    file: s(r.get(3)),
+    content_id: i(r.get(4)),
+    platform: s(r.get(5)),
+    target: s(r.get(6)),
+    token: s(r.get(7)),
+    account_id: i(r.get(8)),
+    refresh_token: s(r.get(9)),
+    token_expires: i(r.get(10)),
+  };
+  if p.token.is_empty() || (p.target.is_empty() && p.platform != "tiktok") {
+    return Err("Social account is missing its ID or access token".into());
+  }
+  match p.platform.as_str() {
+    "facebook" => facebook(st, &p).await,
+    "instagram" => instagram(st, &p).await,
+    "tiktok" => tiktok(st, &mut p).await,
+    other => Err(format!("Unsupported platform {other}")),
+  }
+}
+
+fn message(p: &Post) -> String {
+  let mut parts = vec![];
+  if !p.caption.trim().is_empty() {
+    parts.push(p.caption.trim().to_string());
+  }
+  if p.kind == "text" && !p.text_output.trim().is_empty() {
+    parts.push(p.text_output.trim().to_string());
+  }
+  parts.join("\n\n")
+}
+
+/// Reads an uploaded file from TrailBase's object store (mounted via --runtime-root-fs).
+fn load_media(file_json: &str) -> R<(Vec<u8>, String, String)> {
+  let f: Json = serde_json::from_str(file_json).map_err(|_| "Content has no media file")?;
+  let id = f["id"].as_str().unwrap_or_default();
+  if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    return Err("Content has an invalid media file id".into());
+  }
+  let bytes = trailbase_wasm::fs::read_file(format!("/{id}")).map_err(|e| {
+    format!("Cannot read media file {id} ({e}); start TrailBase with --runtime-root-fs <traildepot>/uploads")
+  })?;
+  let ct = f["content_type"]
+    .as_str()
+    .or(f["mime_type"].as_str())
+    .unwrap_or("application/octet-stream")
+    .to_string();
+  let name = f["filename"].as_str().unwrap_or("media").to_string();
+  Ok((bytes, ct, name))
+}
+
+pub fn media_url(st: &Settings, content_id: i64) -> String {
+  let sig = hmac_hex(st.media_secret.as_bytes(), content_id.to_string().as_bytes());
+  format!("{}/api/agency/media/{content_id}/{sig}", st.public_url)
+}
+
+fn post_id(v: &Json) -> String {
+  v["post_id"].as_str().or(v["id"].as_str()).unwrap_or_default().to_string()
+}
+
+async fn facebook(st: &Settings, p: &Post) -> R<String> {
+  let text = message(p);
+  if p.kind == "text" {
+    let url = format!("{}/{}/feed", st.graph, p.target);
+    let v = net::post_form(&url, &[("message", &text), ("access_token", &p.token)]).await?.json()?;
+    return Ok(post_id(&v));
+  }
+  let (bytes, ct, name) = load_media(&p.file)?;
+  let video = p.kind == "video";
+  let url = format!("{}/{}/{}", st.graph, p.target, if video { "videos" } else { "photos" });
+  let caption_field = if video { "description" } else { "caption" };
+  let (mct, body) = net::multipart(
+    &[("access_token", &p.token), (caption_field, &text)],
+    "source",
+    &name,
+    &ct,
+    &bytes,
+  );
+  let v = net::send(Method::POST, &url, &[("content-type", mct)], body).await?.json()?;
+  Ok(post_id(&v))
+}
+
+async fn instagram(st: &Settings, p: &Post) -> R<String> {
+  if p.kind == "text" {
+    return Err("Instagram posts need an image or a video".into());
+  }
+  if st.public_url.is_empty() {
+    return Err("Set the public URL in Admin > Platform settings; Instagram downloads media from it".into());
+  }
+  let media = media_url(st, p.content_id);
+  let caption = message(p);
+  let url = format!("{}/{}/media", st.graph, p.target);
+  let mut fields = vec![("caption", caption.as_str()), ("access_token", p.token.as_str())];
+  if p.kind == "video" {
+    fields.extend([("media_type", "REELS"), ("video_url", media.as_str())]);
+  } else {
+    fields.push(("image_url", media.as_str()));
+  }
+  let creation = post_id(&net::post_form(&url, &fields).await?.json()?);
+  if creation.is_empty() {
+    return Err("Instagram did not return a media container id".into());
+  }
+  if p.kind == "video" {
+    let status_url = format!("{}/{creation}?fields=status_code&access_token={}", st.graph, p.token);
+    let mut ready = false;
+    for _ in 0..120 {
+      let v = net::get(&status_url, &[]).await?.json()?;
+      match v["status_code"].as_str().unwrap_or_default() {
+        "FINISHED" => {
+          ready = true;
+          break;
+        }
+        "ERROR" | "EXPIRED" => return Err(format!("Instagram could not process the video: {v}")),
+        _ => {
+          Timer::after(Duration::from_secs(5)).wait().await;
+        }
+      }
+    }
+    if !ready {
+      return Err("Instagram video processing timed out".into());
+    }
+  }
+  let url = format!("{}/{}/media_publish", st.graph, p.target);
+  let v = net::post_form(&url, &[("creation_id", &creation), ("access_token", &p.token)]).await?.json()?;
+  Ok(post_id(&v))
+}
+
+async fn tiktok(st: &Settings, p: &mut Post) -> R<String> {
+  if p.kind != "video" {
+    return Err("TikTok accepts video posts only".into());
+  }
+  if p.token_expires > 0 && p.token_expires < now() + 300 && !p.refresh_token.is_empty() {
+    refresh_tiktok(st, p).await?;
+  }
+  let (bytes, _, _) = load_media(&p.file)?;
+  let size = bytes.len();
+  let init = json!({
+    "post_info": { "title": message(p), "privacy_level": "SELF_ONLY" },
+    "source_info": {
+      "source": "FILE_UPLOAD", "video_size": size, "chunk_size": size, "total_chunk_count": 1
+    },
+  });
+  let v = net::send(
+    Method::POST,
+    &format!("{}/v2/post/publish/video/init/", st.tiktok),
+    &[
+      ("authorization", format!("Bearer {}", p.token)),
+      ("content-type", "application/json; charset=UTF-8".into()),
+    ],
+    init.to_string().into_bytes(),
+  )
+  .await?
+  .json()?;
+  let upload = v["data"]["upload_url"].as_str().ok_or("TikTok did not return an upload URL")?;
+  let publish_id = v["data"]["publish_id"].as_str().unwrap_or_default().to_string();
+  let r = net::send(
+    Method::PUT,
+    upload,
+    &[
+      ("content-type", "video/mp4".into()),
+      ("content-range", format!("bytes 0-{}/{size}", size.saturating_sub(1))),
+    ],
+    bytes,
+  )
+  .await?;
+  if r.status >= 300 {
+    return Err(format!("TikTok upload failed (HTTP {})", r.status));
+  }
+  Ok(publish_id)
+}
+
+async fn refresh_tiktok(st: &Settings, p: &mut Post) -> R<()> {
+  let v = net::post_form(
+    &format!("{}/v2/oauth/token/", st.tiktok),
+    &[
+      ("client_key", &st.tiktok_client_key),
+      ("client_secret", &st.tiktok_client_secret),
+      ("grant_type", "refresh_token"),
+      ("refresh_token", &p.refresh_token),
+    ],
+  )
+  .await?
+  .json()?;
+  let token = v["access_token"].as_str().ok_or("TikTok token refresh failed")?;
+  p.token = token.to_string();
+  if let Some(r) = v["refresh_token"].as_str() {
+    p.refresh_token = r.to_string();
+  }
+  p.token_expires = now() + v["expires_in"].as_i64().unwrap_or(86400);
+  exec(
+    "UPDATE social_accounts SET access_token = ?, refresh_token = ?, token_expires = ? WHERE id = ?",
+    vec![txt(p.token.clone()), txt(p.refresh_token.clone()), int(p.token_expires), int(p.account_id)],
+  )
+  .await?;
+  Ok(())
+}
+
+/// Serves a content file at a signed URL so Instagram can download it.
+pub async fn media(req: Request) -> Result<http::Response<Body>, HttpError> {
+  let not_found = || HttpError::status(StatusCode::NOT_FOUND);
+  let id: i64 = req.path_param("id").and_then(|v| v.parse().ok()).ok_or_else(not_found)?;
+  let sig = req.path_param("sig").unwrap_or_default();
+  let st = settings().await.map_err(internal)?;
+  if !hmac_verify(st.media_secret.as_bytes(), id.to_string().as_bytes(), sig) {
+    return Err(not_found());
+  }
+  let r = rows("SELECT COALESCE(file, '') FROM contents WHERE id = ?", vec![Value::Integer(id)])
+    .await
+    .map_err(internal)?;
+  let file = s(r.first().and_then(|r| r.first()));
+  let (bytes, ct, _) = load_media(&file).map_err(|e| http_err(StatusCode::NOT_FOUND, e))?;
+  http::Response::builder()
+    .header("content-type", ct)
+    .header("cache-control", "public, max-age=3600")
+    .body(Body::from(bytes))
+    .map_err(internal)
+}

@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:trailbase/trailbase.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'dart:convert';
 
 import '../state/app_state.dart';
 import '../widgets/common.dart';
@@ -28,8 +31,11 @@ class _SocialScreenState extends State<SocialScreen> {
 
   Future<List<Rec>> _load() {
     final s = AppScope.read(context);
-    return s.listAll('social_accounts',
-        filters: s.agencyFilter(), order: ['platform', 'account_name']);
+    return s.listAll(
+      'social_accounts',
+      filters: s.agencyFilter(),
+      order: ['platform', 'account_name'],
+    );
   }
 
   void _reload() => setState(() => _f = _load());
@@ -47,44 +53,54 @@ class _SocialScreenState extends State<SocialScreen> {
           title: Text(a == null ? 'Add social account' : 'Edit social account'),
           content: SizedBox(
             width: 460,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              DropdownButtonFormField<String>(
-                initialValue: platform,
-                decoration: const InputDecoration(labelText: 'Platform'),
-                items: [
-                  for (final p in ['facebook', 'instagram', 'tiktok'])
-                    DropdownMenuItem(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: platform,
+                  decoration: const InputDecoration(labelText: 'Platform'),
+                  items: [
+                    for (final p in ['facebook', 'instagram', 'tiktok'])
+                      DropdownMenuItem(
                         value: p,
-                        child: Row(children: [
-                          Icon(platformIcons[p], size: 18),
-                          const SizedBox(width: 8),
-                          Text(p),
-                        ])),
-                ],
-                onChanged: (v) => set(() => platform = v!),
-              ),
-              TextField(
+                        child: Row(
+                          children: [
+                            Icon(platformIcons[p], size: 18),
+                            const SizedBox(width: 8),
+                            Text(p),
+                          ],
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => set(() => platform = v!),
+                ),
+                TextField(
                   controller: name,
                   decoration: const InputDecoration(
-                      labelText: 'Display name (e.g. client brand page)')),
-              TextField(
+                    labelText: 'Display name (e.g. client brand page)',
+                  ),
+                ),
+                TextField(
                   controller: ext,
-                  decoration:
-                      InputDecoration(labelText: _idHelp[platform])),
-              TextField(
+                  decoration: InputDecoration(labelText: _idHelp[platform]),
+                ),
+                TextField(
                   controller: token,
                   obscureText: true,
-                  decoration:
-                      InputDecoration(labelText: _tokenHelp[platform])),
-            ]),
+                  decoration: InputDecoration(labelText: _tokenHelp[platform]),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Save')),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save'),
+            ),
           ],
         ),
       ),
@@ -98,13 +114,30 @@ class _SocialScreenState extends State<SocialScreen> {
     };
     final saved = await guard(context, () async {
       if (a == null) {
-        await s.api('social_accounts').create(
-            {...data, 'agency_id': s.agencyId, 'created_by': s.userId});
+        await s.api('social_accounts').create({
+          ...data,
+          'agency_id': s.agencyId,
+          'created_by': s.userId,
+        });
       } else {
         await s.api('social_accounts').update(RecordId.integer(a['id']), data);
       }
     }, success: 'Social account saved');
     if (saved) _reload();
+  }
+
+  /// Starts the OAuth "Connect account" flow handled by the TrailBase handlers.
+  Future<void> _connect(String platform) async {
+    final s = AppScope.read(context);
+    await guard(context, () async {
+      final resp = await s.client.fetch(
+        '/api/agency/oauth/$platform/start',
+        method: Method.post,
+        body: jsonEncode({'agency_id': s.agencyId}),
+      );
+      final url = jsonDecode(resp.body)['url'] as String;
+      await launchUrl(Uri.parse(url), webOnlyWindowName: '_blank');
+    }, success: 'Finish signing in on the new tab, then press Reload.');
   }
 
   @override
@@ -113,10 +146,28 @@ class _SocialScreenState extends State<SocialScreen> {
     return PageScaffold(
       title: 'Social accounts',
       actions: [
-        FilledButton.icon(
+        IconButton(
+          tooltip: 'Reload',
+          onPressed: _reload,
+          icon: const Icon(Icons.refresh),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.tonalIcon(
+          onPressed: () => _connect('facebook'),
+          icon: Icon(platformIcons['facebook']),
+          label: const Text('Connect Facebook & Instagram'),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.tonalIcon(
+          onPressed: () => _connect('tiktok'),
+          icon: Icon(platformIcons['tiktok']),
+          label: const Text('Connect TikTok'),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
           onPressed: () => _edit(),
           icon: const Icon(Icons.add),
-          label: const Text('Add account'),
+          label: const Text('Add manually'),
         ),
       ],
       child: FutureView<List<Rec>>(
@@ -125,40 +176,54 @@ class _SocialScreenState extends State<SocialScreen> {
         builder: (context, rows) => rows.isEmpty
             ? const Center(
                 child: Text(
-                    'No social accounts yet. Add the Facebook, Instagram or TikTok accounts of this agency customer.'))
-            : ListView(padding: const EdgeInsets.all(16), children: [
-                for (final a in rows)
-                  Card(
-                    child: ListTile(
-                      leading: Icon(platformIcons[a['platform']]),
-                      title: Text('${a['account_name']}'),
-                      subtitle: Text(
-                          '${a['platform']} · ID ${a['external_id'] ?? '-'} · token ${('${a['access_token'] ?? ''}').isEmpty ? 'missing' : 'saved'}'),
-                      trailing: Wrap(children: [
-                        IconButton(
-                            tooltip: 'Edit',
-                            onPressed: () => _edit(a),
-                            icon: const Icon(Icons.edit_outlined)),
-                        IconButton(
-                            tooltip: 'Delete',
-                            onPressed: () async {
-                              if (!await confirm(context,
-                                  'Delete ${a['account_name']}? Scheduled posts for it are removed.')) {
-                                return;
-                              }
-                              if (!context.mounted) return;
-                              if (await guard(
+                  'No social accounts yet. Add the Facebook, Instagram or TikTok accounts of this agency customer.',
+                ),
+              )
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  for (final a in rows)
+                    Card(
+                      child: ListTile(
+                        leading: Icon(platformIcons[a['platform']]),
+                        title: Text('${a['account_name']}'),
+                        subtitle: Text(
+                          '${a['platform']} · ID ${a['external_id'] ?? '-'} · token ${('${a['access_token'] ?? ''}').isEmpty ? 'missing' : 'saved'}',
+                        ),
+                        trailing: Wrap(
+                          children: [
+                            IconButton(
+                              tooltip: 'Edit',
+                              onPressed: () => _edit(a),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete',
+                              onPressed: () async {
+                                if (!await confirm(
                                   context,
-                                  () => s.api('social_accounts').delete(
-                                      RecordId.integer(a['id'])))) {
-                                _reload();
-                              }
-                            },
-                            icon: const Icon(Icons.delete_outline)),
-                      ]),
+                                  'Delete ${a['account_name']}? Scheduled posts for it are removed.',
+                                )) {
+                                  return;
+                                }
+                                if (!context.mounted) return;
+                                if (await guard(
+                                  context,
+                                  () => s
+                                      .api('social_accounts')
+                                      .delete(RecordId.integer(a['id'])),
+                                )) {
+                                  _reload();
+                                }
+                              },
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-              ]),
+                ],
+              ),
       ),
     );
   }

@@ -1,0 +1,297 @@
+//! "Connect account" OAuth flows for Facebook/Instagram and TikTok.
+use base64::prelude::*;
+use serde_json::{Value as Json, json};
+use trailbase_wasm::db::Value;
+use trailbase_wasm::http::{Html, HttpError, Json as JsonResp, Request, StatusCode};
+
+use crate::net::{self, random_bytes};
+use crate::util::{R, Settings, exec, http_err, i, int, internal, now, rows, settings, txt};
+
+const FACEBOOK_DIALOG: &str = "https://www.facebook.com/v21.0/dialog/oauth";
+const FACEBOOK_SCOPES: &str = "pages_show_list,pages_manage_posts,pages_read_engagement,\
+business_management,instagram_basic,instagram_content_publish";
+const TIKTOK_AUTHORIZE: &str = "https://www.tiktok.com/v2/auth/authorize/";
+const TIKTOK_SCOPES: &str = "user.info.basic,video.publish,video.upload";
+const STATE_TTL: i64 = 900;
+
+/// Instagram business accounts are linked through Facebook pages, so both use one flow.
+fn flow(platform: &str) -> Option<&'static str> {
+  match platform {
+    "facebook" | "instagram" => Some("facebook"),
+    "tiktok" => Some("tiktok"),
+    _ => None,
+  }
+}
+
+fn redirect_uri(st: &Settings, flow: &str) -> String {
+  format!("{}/api/agency/oauth/{flow}/callback", st.public_url)
+}
+
+/// POST /api/agency/oauth/{platform}/start {"agency_id": 1} -> {"url": "..."} (agency managers only).
+pub async fn start(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
+  let flow = req
+    .path_param("platform")
+    .and_then(flow)
+    .ok_or_else(|| HttpError::status(StatusCode::NOT_FOUND))?;
+  let user = req.user().ok_or_else(|| HttpError::status(StatusCode::UNAUTHORIZED))?;
+  let uid = BASE64_URL_SAFE_NO_PAD
+    .decode(user.id.trim_end_matches('='))
+    .map_err(|_| HttpError::status(StatusCode::UNAUTHORIZED))?;
+  let body: Json = serde_json::from_slice(
+    req.body().contents().await.map_err(|_| HttpError::status(StatusCode::BAD_REQUEST))?,
+  )
+  .map_err(|_| http_err(StatusCode::BAD_REQUEST, "expected JSON body {\"agency_id\": <id>}"))?;
+  let agency_id = body["agency_id"]
+    .as_i64()
+    .ok_or_else(|| http_err(StatusCode::BAD_REQUEST, "agency_id is required"))?;
+  let is_manager = rows(
+    "SELECT 1 FROM members WHERE user = ? AND agency_id = ? AND role = 'manager'",
+    vec![Value::Blob(uid.clone()), int(agency_id)],
+  )
+  .await
+  .map_err(internal)?;
+  if is_manager.is_empty() {
+    return Err(http_err(StatusCode::FORBIDDEN, "only agency managers can connect accounts"));
+  }
+
+  let st = settings().await.map_err(internal)?;
+  if st.public_url.is_empty() {
+    return Err(http_err(StatusCode::PRECONDITION_FAILED, "An admin must set the public URL in Platform settings"));
+  }
+  let state = hex::encode(random_bytes(24));
+  let redirect = redirect_uri(&st, flow);
+  let url = match flow {
+    "facebook" => {
+      if st.facebook_app_id.is_empty() {
+        return Err(http_err(StatusCode::PRECONDITION_FAILED, "An admin must configure the Facebook app in Platform settings"));
+      }
+      url::Url::parse_with_params(
+        FACEBOOK_DIALOG,
+        &[
+          ("client_id", st.facebook_app_id.as_str()),
+          ("redirect_uri", &redirect),
+          ("state", &state),
+          ("scope", FACEBOOK_SCOPES),
+          ("response_type", "code"),
+        ],
+      )
+    }
+    _ => {
+      if st.tiktok_client_key.is_empty() {
+        return Err(http_err(StatusCode::PRECONDITION_FAILED, "An admin must configure the TikTok app in Platform settings"));
+      }
+      url::Url::parse_with_params(
+        TIKTOK_AUTHORIZE,
+        &[
+          ("client_key", st.tiktok_client_key.as_str()),
+          ("redirect_uri", &redirect),
+          ("state", &state),
+          ("scope", TIKTOK_SCOPES),
+          ("response_type", "code"),
+        ],
+      )
+    }
+  }
+  .map_err(internal)?;
+
+  exec("DELETE FROM oauth_states WHERE created < unixepoch() - ?", vec![int(STATE_TTL)])
+    .await
+    .map_err(internal)?;
+  exec(
+    "INSERT INTO oauth_states (state, agency_id, user, platform) VALUES (?, ?, ?, ?)",
+    vec![txt(state), int(agency_id), Value::Blob(uid), txt(flow)],
+  )
+  .await
+  .map_err(internal)?;
+  Ok(JsonResp(json!({ "url": url.to_string() })))
+}
+
+/// GET /api/agency/oauth/{platform}/callback?code=..&state=.. (redirect target of the provider).
+pub async fn callback(req: Request) -> Html<String> {
+  let st = settings().await;
+  let back = st.as_ref().map(|s| s.public_url.clone()).unwrap_or_default();
+  match callback_inner(req, st).await {
+    Ok(msg) => page("Account connected", &msg, &back),
+    Err(e) => page("Connection failed", &e, &back),
+  }
+}
+
+async fn callback_inner(req: Request, st: R<Settings>) -> R<String> {
+  let st = st?;
+  let flow = req.path_param("platform").and_then(flow).ok_or("unknown platform")?;
+  if let Some(err) = req.query_param("error") {
+    return Err(req.query_param("error_description").unwrap_or(err));
+  }
+  let code = req.query_param("code").ok_or("missing code")?;
+  let state = req.query_param("state").ok_or("missing state")?;
+  let r = rows(
+    "DELETE FROM oauth_states WHERE state = ? AND platform = ? AND created >= unixepoch() - ? \
+     RETURNING agency_id, user",
+    vec![txt(state), txt(flow), int(STATE_TTL)],
+  )
+  .await?;
+  let r = r.into_iter().next().ok_or("This connection link expired. Start again from the app.")?;
+  let agency_id = i(r.first());
+  let user = match r.get(1) {
+    Some(Value::Blob(b)) => b.clone(),
+    _ => return Err("invalid state".into()),
+  };
+  let redirect = redirect_uri(&st, flow);
+  if flow == "facebook" {
+    facebook(&st, agency_id, user, &code, &redirect).await
+  } else {
+    tiktok(&st, agency_id, user, &code, &redirect).await
+  }
+}
+
+async fn facebook(st: &Settings, agency_id: i64, user: Vec<u8>, code: &str, redirect: &str) -> R<String> {
+  let url = url::Url::parse_with_params(
+    &format!("{}/oauth/access_token", st.graph),
+    &[
+      ("client_id", st.facebook_app_id.as_str()),
+      ("client_secret", &st.facebook_app_secret),
+      ("redirect_uri", redirect),
+      ("code", code),
+    ],
+  )
+  .map_err(|e| e.to_string())?;
+  let short = net::get(url.as_str(), &[]).await?.json()?;
+  let short = short["access_token"].as_str().ok_or("Facebook returned no access token")?;
+  // Long-lived user token, so the derived page tokens do not expire.
+  let url = url::Url::parse_with_params(
+    &format!("{}/oauth/access_token", st.graph),
+    &[
+      ("grant_type", "fb_exchange_token"),
+      ("client_id", st.facebook_app_id.as_str()),
+      ("client_secret", &st.facebook_app_secret),
+      ("fb_exchange_token", short),
+    ],
+  )
+  .map_err(|e| e.to_string())?;
+  let long = net::get(url.as_str(), &[]).await?.json()?;
+  let token = long["access_token"].as_str().unwrap_or(short);
+  let url = url::Url::parse_with_params(
+    &format!("{}/me/accounts", st.graph),
+    &[
+      ("fields", "id,name,access_token,instagram_business_account{id,username}"),
+      ("limit", "100"),
+      ("access_token", token),
+    ],
+  )
+  .map_err(|e| e.to_string())?;
+  let pages = net::get(url.as_str(), &[]).await?.json()?;
+  let (mut fb, mut ig) = (0, 0);
+  for p in pages["data"].as_array().cloned().unwrap_or_default() {
+    let (id, name, page_token) = (str(&p["id"]), str(&p["name"]), str(&p["access_token"]));
+    if id.is_empty() || page_token.is_empty() {
+      continue;
+    }
+    upsert(agency_id, "facebook", &name, &id, &page_token, None, None, &user).await?;
+    fb += 1;
+    let insta = &p["instagram_business_account"];
+    let ig_id = str(&insta["id"]);
+    if !ig_id.is_empty() {
+      let ig_name = insta["username"].as_str().map(|u| format!("@{u}")).unwrap_or(name.clone());
+      upsert(agency_id, "instagram", &ig_name, &ig_id, &page_token, None, None, &user).await?;
+      ig += 1;
+    }
+  }
+  if fb == 0 {
+    return Err("No Facebook pages were shared. Reconnect and select at least one page.".into());
+  }
+  Ok(format!("Connected {fb} Facebook page(s) and {ig} Instagram account(s)."))
+}
+
+async fn tiktok(st: &Settings, agency_id: i64, user: Vec<u8>, code: &str, redirect: &str) -> R<String> {
+  let v = net::post_form(
+    &format!("{}/v2/oauth/token/", st.tiktok),
+    &[
+      ("client_key", &st.tiktok_client_key),
+      ("client_secret", &st.tiktok_client_secret),
+      ("code", code),
+      ("grant_type", "authorization_code"),
+      ("redirect_uri", redirect),
+    ],
+  )
+  .await?
+  .json()?;
+  let token = v["access_token"].as_str().ok_or("TikTok returned no access token")?;
+  let open_id = str(&v["open_id"]);
+  let refresh = str(&v["refresh_token"]);
+  let expires = now() + v["expires_in"].as_i64().unwrap_or(86400);
+  let info = net::get(
+    &format!("{}/v2/user/info/?fields=display_name", st.tiktok),
+    &[("authorization", format!("Bearer {token}"))],
+  )
+  .await
+  .and_then(|r| r.json())
+  .ok();
+  let name = info
+    .as_ref()
+    .and_then(|v| v["data"]["user"]["display_name"].as_str())
+    .unwrap_or("TikTok account")
+    .to_string();
+  upsert(agency_id, "tiktok", &name, &open_id, token, Some(&refresh), Some(expires), &user).await?;
+  Ok(format!("Connected TikTok account {name}."))
+}
+
+fn str(v: &Json) -> String {
+  v.as_str().map(str::to_string).unwrap_or_else(|| if v.is_null() { String::new() } else { v.to_string() })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn upsert(
+  agency_id: i64,
+  platform: &str,
+  name: &str,
+  external_id: &str,
+  token: &str,
+  refresh: Option<&str>,
+  expires: Option<i64>,
+  user: &[u8],
+) -> R<()> {
+  let refresh = refresh.map(txt).unwrap_or(Value::Null);
+  let expires = expires.map(int).unwrap_or(Value::Null);
+  let existing = rows(
+    "SELECT id FROM social_accounts WHERE agency_id = ? AND platform = ? AND external_id = ?",
+    vec![int(agency_id), txt(platform), txt(external_id)],
+  )
+  .await?;
+  if let Some(r) = existing.first() {
+    exec(
+      "UPDATE social_accounts SET account_name = ?, access_token = ?, refresh_token = ?, token_expires = ? \
+       WHERE id = ?",
+      vec![txt(name), txt(token), refresh, expires, int(i(r.first()))],
+    )
+    .await?;
+  } else {
+    exec(
+      "INSERT INTO social_accounts (agency_id, platform, account_name, external_id, access_token, \
+       refresh_token, token_expires, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      vec![
+        int(agency_id),
+        txt(platform),
+        txt(name),
+        txt(external_id),
+        txt(token),
+        refresh,
+        expires,
+        Value::Blob(user.to_vec()),
+      ],
+    )
+    .await?;
+  }
+  Ok(())
+}
+
+fn page(title: &str, msg: &str, back: &str) -> Html<String> {
+  let esc = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+  let link = if back.is_empty() { String::new() } else { format!("<p><a href=\"{}\">Back to Ad Agency Studio</a></p>", esc(back)) };
+  Html(format!(
+    "<!doctype html><html><head><meta charset=\"utf-8\"><title>{t}</title></head>\
+     <body style=\"font-family:sans-serif;max-width:560px;margin:4em auto\"><h2>{t}</h2><p>{m}</p>\
+     <p>You can close this tab and refresh the Social accounts page.</p>{link}</body></html>",
+    t = esc(title),
+    m = esc(msg),
+  ))
+}

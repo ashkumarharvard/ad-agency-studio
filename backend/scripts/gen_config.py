@@ -16,6 +16,10 @@ def manager(agency):
             " AND role = 'manager')")
 
 
+USAGE_LOCKED = ["agency_id", "campaign_id", "user", "user_email", "kind", "model", "prompt_tokens",
+                "completion_tokens", "total_tokens", "cost", "generation_id", "created"]
+
+
 def same_agency():
     return "(_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id)"
 
@@ -26,7 +30,8 @@ APIS = [
          create=ADMIN,
          read=f"{ADMIN} OR {member('_ROW_.id')}",
          update=(f"{ADMIN} OR ({manager('_ROW_.id')} AND _REQ_.subscription_status IS NULL"
-                 " AND _REQ_.paid_until IS NULL AND _REQ_.monthly_fee IS NULL)"),
+                 " AND _REQ_.paid_until IS NULL AND _REQ_.monthly_fee IS NULL"
+                 " AND _REQ_.stripe_customer_id IS NULL)"),
          delete=ADMIN),
     dict(name="invites", table="invites", acl=["CREATE", "READ", "DELETE"],
          create=(f"_REQ_.invited_by = _USER_.id AND (({ADMIN} AND _REQ_.role = 'manager')"
@@ -63,9 +68,14 @@ APIS = [
          update=(f"(_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}) AND {same_agency()}"
                  " AND (_REQ_.user IS NULL OR _REQ_.user = _ROW_.user)"),
          delete=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}"),
-    dict(name="usage_records", table="usage_records", acl=["CREATE", "READ"],
+    dict(name="usage_records", table="usage_records", acl=["CREATE", "READ", "UPDATE"],
          create=f"_REQ_.user = _USER_.id AND {member('_REQ_.agency_id')}",
-         read=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')} OR {ADMIN}"),
+         read=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')} OR {ADMIN}",
+         # Only lets the author link the record to content saved after generation.
+         update=("_ROW_.user = _USER_.id AND " + " AND ".join(
+             f"_REQ_.{c} IS NULL" for c in USAGE_LOCKED)
+             + " AND EXISTS(SELECT 1 FROM contents c WHERE c.id = _REQ_.content_id"
+             " AND c.agency_id = _ROW_.agency_id)")),
     dict(name="social_accounts", table="social_accounts",
          acl=["CREATE", "READ", "UPDATE", "DELETE"],
          create=f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}",
@@ -81,8 +91,12 @@ APIS = [
                  " AND EXISTS(SELECT 1 FROM social_accounts s WHERE s.id = _REQ_.social_account_id"
                  " AND s.agency_id = _REQ_.agency_id)"),
          read=member("_ROW_.agency_id"),
+         # Users may reschedule, retry or cancel; only the publishing job sets other states.
          update=(f"(_ROW_.created_by = _USER_.id OR {manager('_ROW_.agency_id')})"
-                 f" AND {same_agency()}"),
+                 f" AND {same_agency()} AND _ROW_.status NOT IN ('publishing', 'posted')"
+                 " AND (_REQ_.status IS NULL OR _REQ_.status IN ('scheduled', 'cancelled'))"
+                 " AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL"
+                 " AND _REQ_.attempted_at IS NULL"),
          delete=f"_ROW_.created_by = _USER_.id OR {manager('_ROW_.agency_id')}"),
     dict(name="payments", table="payments", acl=["CREATE", "READ", "UPDATE", "DELETE"],
          create=(f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}"
@@ -90,6 +104,13 @@ APIS = [
          read=f"{ADMIN} OR {manager('_ROW_.agency_id')}",
          update=ADMIN,
          delete=ADMIN),
+    dict(name="platform_settings", table="platform_settings", acl=["READ", "UPDATE"],
+         read=ADMIN, update=f"{ADMIN} AND (_REQ_.id IS NULL OR _REQ_.id = 1)"),
+    # Every signed-in user may read the approved model list; only admins edit it.
+    dict(name="model_filters", table="model_filters", acl=["CREATE", "READ", "DELETE"],
+         create=ADMIN, delete=ADMIN),
+    dict(name="agency_openrouter", table="agency_openrouter_view", acl=["READ"],
+         read=f"{member('_ROW_.id')} OR {ADMIN}"),
 ]
 
 RULES = {"create": "create_access_rule", "read": "read_access_rule",

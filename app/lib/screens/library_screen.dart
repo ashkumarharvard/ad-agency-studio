@@ -9,6 +9,7 @@ import '../state/app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/media_view.dart';
 import 'schedule_dialog.dart';
+import 'upload_dialog.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -39,11 +40,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Row(children: [
-          Icon(kindIcons[c['kind']]),
-          const SizedBox(width: 8),
-          Expanded(child: Text('Content #${c['id']}')),
-        ]),
+        title: Row(
+          children: [
+            Icon(kindIcons[c['kind']]),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Content #${c['id']}')),
+          ],
+        ),
         content: SizedBox(
           width: 720,
           child: SingleChildScrollView(
@@ -52,10 +55,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
               children: [
                 ContentMedia(content: c),
                 const Divider(),
-                _kv('Prompt', c['prompt']),
-                if (c['full_prompt'] != c['prompt'])
-                  _kv('Prompt sent (with campaign context)', c['full_prompt']),
-                _kv('Model', c['model']),
+                if (c['source'] == 'uploaded') ...[
+                  _kv('Title', c['prompt']),
+                  _kv('Source', 'Uploaded (not generated)'),
+                ] else ...[
+                  _kv('Prompt', c['prompt']),
+                  if (c['full_prompt'] != c['prompt'])
+                    _kv(
+                      'Prompt sent (with campaign context)',
+                      c['full_prompt'],
+                    ),
+                  _kv('Model', c['model']),
+                ],
                 _kv('Campaign', campaignNames[c['campaign_id']] ?? 'None'),
                 _kv('Created by', c['author_email']),
                 _kv('Created', fmtDateTime(c['created'])),
@@ -69,8 +80,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
               onPressed: () async {
                 if (!await confirm(ctx, 'Delete this content?')) return;
                 if (!ctx.mounted) return;
-                if (await guard(ctx,
-                    () => s.api('contents').delete(RecordId.integer(c['id'])))) {
+                if (await guard(
+                  ctx,
+                  () => s.api('contents').delete(RecordId.integer(c['id'])),
+                )) {
                   if (ctx.mounted) Navigator.pop(ctx);
                   _reload();
                 }
@@ -89,8 +102,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
             TextButton(
               onPressed: () async {
                 final Uint8List bytes = await loadContentBytes(s, c);
-                downloadBytes(bytes, '${c['file']?['filename'] ?? 'content-${c['id']}'}',
-                    contentMime(c));
+                downloadBytes(
+                  bytes,
+                  '${c['file']?['filename'] ?? 'content-${c['id']}'}',
+                  contentMime(c),
+                );
               },
               child: const Text('Download'),
             ),
@@ -102,19 +118,24 @@ class _LibraryScreenState extends State<LibraryScreen> {
             child: const Text('Schedule post'),
           ),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
         ],
       ),
     );
   }
 
   Widget _kv(String k, Object? v) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(k, style: const TextStyle(fontWeight: FontWeight.bold)),
-          SelectableText('${v ?? ''}'),
-        ]),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(k, style: const TextStyle(fontWeight: FontWeight.bold)),
+        SelectableText('${v ?? ''}'),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -122,14 +143,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
       title: 'Shared library',
       actions: [
         IconButton(
-            tooltip: 'Reload', onPressed: _reload, icon: const Icon(Icons.refresh)),
+          tooltip: 'Reload',
+          onPressed: _reload,
+          icon: const Icon(Icons.refresh),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.icon(
+          onPressed: () async {
+            if (await showUploadDialog(context)) _reload();
+          },
+          icon: const Icon(Icons.upload),
+          label: const Text('Upload'),
+        ),
       ],
       child: FutureView<List<List<Rec>>>(
         future: _f,
         onRetry: _reload,
         builder: (context, d) {
           final campaignNames = {
-            for (final c in d[1]) c['id'] as int: '${c['name']}'
+            for (final c in d[1]) c['id'] as int: '${c['name']}',
           };
           final q = _query.toLowerCase();
           final items = d[0].where((c) {
@@ -145,111 +177,140 @@ class _LibraryScreenState extends State<LibraryScreen> {
             }
             return true;
           }).toList();
-          return Column(children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  for (final k in [null, 'text', 'image', 'video'])
-                    ChoiceChip(
-                      label: Text(k ?? 'All'),
-                      selected: _kind == k,
-                      onSelected: (_) => setState(() => _kind = k),
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final k in [null, 'text', 'image', 'video'])
+                      ChoiceChip(
+                        label: Text(k ?? 'All'),
+                        selected: _kind == k,
+                        onSelected: (_) => setState(() => _kind = k),
+                      ),
+                    SizedBox(
+                      width: 220,
+                      child: DropdownButtonFormField<int?>(
+                        initialValue: _campaignId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Campaign',
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: null,
+                            child: Text('All campaigns'),
+                          ),
+                          for (final e in campaignNames.entries)
+                            DropdownMenuItem(
+                              value: e.key,
+                              child: Text(e.value),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() => _campaignId = v),
+                      ),
                     ),
-                  SizedBox(
-                    width: 220,
-                    child: DropdownButtonFormField<int?>(
-                      initialValue: _campaignId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                          labelText: 'Campaign', isDense: true),
-                      items: [
-                        const DropdownMenuItem(
-                            value: null, child: Text('All campaigns')),
-                        for (final e in campaignNames.entries)
-                          DropdownMenuItem(value: e.key, child: Text(e.value)),
-                      ],
-                      onChanged: (v) => setState(() => _campaignId = v),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 240,
-                    child: TextField(
-                      decoration: const InputDecoration(
+                    SizedBox(
+                      width: 240,
+                      child: TextField(
+                        decoration: const InputDecoration(
                           prefixIcon: Icon(Icons.search),
                           hintText: 'Search prompts',
-                          isDense: true),
-                      onChanged: (v) => setState(() => _query = v),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: items.isEmpty
-                  ? const Center(child: Text('No content yet.'))
-                  : GridView.builder(
-                      padding: const EdgeInsets.all(16),
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 300,
-                        mainAxisExtent: 300,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
+                          isDense: true,
+                        ),
+                        onChanged: (v) => setState(() => _query = v),
                       ),
-                      itemCount: items.length,
-                      itemBuilder: (context, i) {
-                        final c = items[i];
-                        return Card(
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () => _open(c, campaignNames),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(
-                                    child: ContentMedia(
-                                        content: c, thumbnail: true)),
-                                Padding(
-                                  padding: const EdgeInsets.all(10),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(children: [
-                                        Icon(kindIcons[c['kind']], size: 16),
-                                        const SizedBox(width: 4),
-                                        Expanded(
-                                          child: Text('${c['prompt']}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                  fontWeight: FontWeight.bold)),
-                                        ),
-                                      ]),
-                                      Text(
-                                        '${c['author_email']} · ${campaignNames[c['campaign_id']] ?? 'No campaign'}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
                     ),
-            ),
-          ]);
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: items.isEmpty
+                    ? const Center(child: Text('No content yet.'))
+                    : GridView.builder(
+                        padding: const EdgeInsets.all(16),
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 300,
+                              mainAxisExtent: 300,
+                              crossAxisSpacing: 12,
+                              mainAxisSpacing: 12,
+                            ),
+                        itemCount: items.length,
+                        itemBuilder: (context, i) {
+                          final c = items[i];
+                          return Card(
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => _open(c, campaignNames),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: ContentMedia(
+                                      content: c,
+                                      thumbnail: true,
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.all(10),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Icon(
+                                              kindIcons[c['kind']],
+                                              size: 16,
+                                            ),
+                                            if (c['source'] == 'uploaded')
+                                              const Tooltip(
+                                                message: 'Uploaded',
+                                                child: Icon(
+                                                  Icons.upload,
+                                                  size: 16,
+                                                ),
+                                              ),
+                                            const SizedBox(width: 4),
+                                            Expanded(
+                                              child: Text(
+                                                '${c['prompt']}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        Text(
+                                          '${c['author_email']} · ${campaignNames[c['campaign_id']] ?? 'No campaign'}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          );
         },
       ),
     );

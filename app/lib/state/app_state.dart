@@ -27,6 +27,13 @@ class AppState extends ChangeNotifier {
   Rec? agency;
   bool loading = true;
 
+  /// Effective OpenRouter key of the active agency: its own key, else the platform key.
+  String? openRouterKey;
+  String keySource = '';
+
+  /// Models approved by platform admins, per media type, for all agencies.
+  Map<ContentKind, List<String>> approvedModels = {};
+
   /// Bumped on every refresh so open screens reload their data.
   int refreshTick = 0;
 
@@ -44,9 +51,37 @@ class AppState extends ChangeNotifier {
   bool get signedIn => userId != null;
 
   OpenRouterService? get openRouter {
-    final key = agency?['openrouter_key'] as String?;
-    if (key == null || key.isEmpty) return null;
+    final key = openRouterKey;
+    if (agency == null || key == null || key.isEmpty) return null;
     return OpenRouterService(key);
+  }
+
+  Future<void> loadApprovedModels() async {
+    final rows = await listAll('model_filters', order: ['model_id']);
+    approvedModels = {
+      for (final k in ContentKind.values)
+        k: [
+          for (final r in rows)
+            if (r['kind'] == k.name) '${r['model_id']}',
+        ],
+    };
+    notifyListeners();
+  }
+
+  Future<void> _loadAgencyKey() async {
+    final id = agencyId;
+    String? key;
+    var source = '';
+    if (id != null) {
+      try {
+        final r = await api('agency_openrouter').read(RecordId.integer(id));
+        key = r['openrouter_key'] as String?;
+        source = '${r['key_source'] ?? ''}';
+      } catch (_) {}
+    }
+    if (id != agencyId) return;
+    openRouterKey = key;
+    keySource = source;
   }
 
   RecordApi api(String name) => client.records(name);
@@ -77,8 +112,10 @@ class AppState extends ChangeNotifier {
     if (t == null) {
       _prefs?.remove(_tokensKey);
     } else {
-      _prefs?.setString(_tokensKey,
-          jsonEncode({'auth': t.auth, 'refresh': t.refresh, 'csrf': t.csrf}));
+      _prefs?.setString(
+        _tokensKey,
+        jsonEncode({'auth': t.auth, 'refresh': t.refresh, 'csrf': t.csrf}),
+      );
     }
   }
 
@@ -104,6 +141,8 @@ class AppState extends ChangeNotifier {
     agencies = [];
     pendingInvites = [];
     agency = null;
+    openRouterKey = null;
+    approvedModels = {};
     notifyListeners();
   }
 
@@ -124,18 +163,22 @@ class AppState extends ChangeNotifier {
     agencies = await listAll('agencies', order: ['name']);
     final invites = await listAll('invites');
     pendingInvites = invites
-        .where((i) =>
-            i['accepted'] == 0 &&
-            '${i['email']}'.toLowerCase() == email.toLowerCase())
+        .where(
+          (i) =>
+              i['accepted'] == 0 &&
+              '${i['email']}'.toLowerCase() == email.toLowerCase(),
+        )
         .toList();
     final prevId = agency?['id'] ?? _prefs?.getInt('agency_id');
     final selectable = isAdmin
         ? agencies
         : agencies
-            .where((a) => memberships.any((m) => m['agency_id'] == a['id']))
-            .toList();
-    agency = selectable.where((a) => a['id'] == prevId).firstOrNull ??
+              .where((a) => memberships.any((m) => m['agency_id'] == a['id']))
+              .toList();
+    agency =
+        selectable.where((a) => a['id'] == prevId).firstOrNull ??
         (isAdmin ? null : selectable.firstOrNull);
+    await Future.wait([loadApprovedModels(), _loadAgencyKey()]);
     refreshTick++;
     notifyListeners();
   }
@@ -143,7 +186,9 @@ class AppState extends ChangeNotifier {
   void selectAgency(Rec? a) {
     agency = a;
     if (a != null) _prefs?.setInt('agency_id', a['id']);
+    openRouterKey = null;
     notifyListeners();
+    _loadAgencyKey().then((_) => notifyListeners());
   }
 
   Future<void> reloadAgency() async {
@@ -151,6 +196,7 @@ class AppState extends ChangeNotifier {
     agency = await api('agencies').read(RecordId.integer(agency!['id']));
     final i = agencies.indexWhere((a) => a['id'] == agency!['id']);
     if (i >= 0) agencies[i] = agency!;
+    await _loadAgencyKey();
     notifyListeners();
   }
 
@@ -188,12 +234,18 @@ class AppState extends ChangeNotifier {
   }
 
   List<FilterBase> agencyFilter() => [
-        Filter(column: 'agency_id', value: '$agencyId'),
-      ];
+    Filter(column: 'agency_id', value: '$agencyId'),
+  ];
 
   /// Downloads a file column with the user's auth headers.
-  Future<List<int>> downloadFile(String apiName, Object id, String column) async {
-    final resp = await client.fetch('/api/records/v1/$apiName/$id/file/$column');
+  Future<List<int>> downloadFile(
+    String apiName,
+    Object id,
+    String column,
+  ) async {
+    final resp = await client.fetch(
+      '/api/records/v1/$apiName/$id/file/$column',
+    );
     return resp.bodyBytes;
   }
 
@@ -214,7 +266,7 @@ class AppState extends ChangeNotifier {
 
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child})
-      : super(notifier: state);
+    : super(notifier: state);
 
   static AppState of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;

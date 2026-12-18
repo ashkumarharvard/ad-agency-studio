@@ -14,6 +14,18 @@ class OpenRouterModel {
   final String pricing;
 
   const OpenRouterModel(this.id, this.name, this.pricing);
+
+  /// Keeps only admin-approved models, in approval order. Approved IDs missing
+  /// from the remote catalog are still offered so generation keeps working.
+  static List<OpenRouterModel> approved(
+    List<OpenRouterModel> catalog,
+    List<String> approvedIds,
+  ) {
+    final byId = {for (final m in catalog) m.id: m};
+    return [
+      for (final id in approvedIds) byId[id] ?? OpenRouterModel(id, id, ''),
+    ];
+  }
 }
 
 class Usage {
@@ -36,8 +48,9 @@ class Usage {
     int asInt(Object? v) => v is num ? v.toInt() : 0;
     return Usage(
       promptTokens: asInt(json['prompt_tokens'] ?? json['input_tokens']),
-      completionTokens:
-          asInt(json['completion_tokens'] ?? json['output_tokens']),
+      completionTokens: asInt(
+        json['completion_tokens'] ?? json['output_tokens'],
+      ),
       totalTokens: asInt(json['total_tokens']),
       cost: json['cost'] is num ? (json['cost'] as num).toDouble() : 0,
       generationId: generationId,
@@ -72,16 +85,18 @@ class OpenRouterService {
   final http.Client _http;
 
   OpenRouterService(this.apiKey, {http.Client? client})
-      : _http = client ?? http.Client();
+    : _http = client ?? http.Client();
 
   Map<String, String> get _headers => {
-        'Authorization': 'Bearer $apiKey',
-        'Content-Type': 'application/json',
-        'X-Title': 'Ad Agency Studio',
-      };
+    'Authorization': 'Bearer $apiKey',
+    'Content-Type': 'application/json',
+    'X-Title': 'Ad Agency Studio',
+  };
 
-  static Future<List<OpenRouterModel>> listModels(ContentKind kind,
-      {http.Client? client}) async {
+  static Future<List<OpenRouterModel>> listModels(
+    ContentKind kind, {
+    http.Client? client,
+  }) async {
     final c = client ?? http.Client();
     final path = switch (kind) {
       ContentKind.text => '/models?output_modalities=text',
@@ -102,14 +117,15 @@ class OpenRouterService {
         price =
             '\$${(p * 1e6).toStringAsFixed(2)} in / \$${(c * 1e6).toStringAsFixed(2)} out per 1M tokens';
       }
-      return OpenRouterModel(
-          '${m['id']}', '${m['name'] ?? m['id']}', price);
-    }).toList()
-      ..sort((a, b) => a.id.compareTo(b.id));
+      return OpenRouterModel('${m['id']}', '${m['name'] ?? m['id']}', price);
+    }).toList()..sort((a, b) => a.id.compareTo(b.id));
   }
 
-  Future<GenerationResult> generateText(String model, String prompt,
-      {String? system}) async {
+  Future<GenerationResult> generateText(
+    String model,
+    String prompt, {
+    String? system,
+  }) async {
     final resp = await _http.post(
       Uri.parse('$openRouterBase/chat/completions'),
       headers: _headers,
@@ -183,7 +199,8 @@ class OpenRouterService {
     for (var i = 0; i < maxPolls; i++) {
       final status = job['status'];
       onProgress?.call(
-          '$status${job['progress'] != null ? ' ${(job['progress'] as num).toStringAsFixed(0)}%' : ''}');
+        '$status${job['progress'] != null ? ' ${(job['progress'] as num).toStringAsFixed(0)}%' : ''}',
+      );
       if (status == 'completed') break;
       if (['failed', 'cancelled', 'expired'].contains(status)) {
         throw OpenRouterException('Video generation $status: ${job['error']}');
@@ -208,15 +225,19 @@ class OpenRouterService {
 
   /// Key-scoped spend and limit. Works with any API key.
   Future<Map<String, dynamic>> keyInfo() async {
-    final resp =
-        await _http.get(Uri.parse('$openRouterBase/key'), headers: _headers);
+    final resp = await _http.get(
+      Uri.parse('$openRouterBase/key'),
+      headers: _headers,
+    );
     return _decode(resp)['data'] as Map<String, dynamic>;
   }
 
   /// Account balance. Requires a management or org-admin key; may return 403.
   Future<({double total, double used})?> credits() async {
-    final resp = await _http.get(Uri.parse('$openRouterBase/credits'),
-        headers: _headers);
+    final resp = await _http.get(
+      Uri.parse('$openRouterBase/credits'),
+      headers: _headers,
+    );
     if (resp.statusCode != 200) return null;
     final data = jsonDecode(resp.body)['data'];
     return (
@@ -234,8 +255,8 @@ class OpenRouterService {
       final msg = body?['error'] is Map
           ? body!['error']['message']
           : resp.body.isEmpty
-              ? 'HTTP ${resp.statusCode}'
-              : resp.body;
+          ? 'HTTP ${resp.statusCode}'
+          : resp.body;
       throw OpenRouterException('OpenRouter error (${resp.statusCode}): $msg');
     }
     return body;

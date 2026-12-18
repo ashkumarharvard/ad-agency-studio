@@ -24,9 +24,22 @@ def png(r, g, b, size=256):
 
 
 MODELS = {
-    "text": [("openai/gpt-4o-mini", "OpenAI: GPT-4o-mini"), ("anthropic/claude-3.5-haiku", "Anthropic: Claude 3.5 Haiku")],
-    "image": [("google/gemini-2.5-flash-image", "Google: Nano Banana")],
-    "video": [("google/veo-3.1-fast", "Google: Veo 3.1 Fast")],
+    "text": [
+        ("openai/gpt-4o-mini", "OpenAI: GPT-4o-mini"),
+        ("anthropic/claude-3.5-haiku", "Anthropic: Claude 3.5 Haiku"),
+        ("google/gemini-2.5-flash", "Google: Gemini 2.5 Flash"),
+        ("meta-llama/llama-3.3-70b-instruct", "Meta: Llama 3.3 70B Instruct"),
+        ("mistralai/mistral-small-3.2", "Mistral: Mistral Small 3.2"),
+    ],
+    "image": [
+        ("google/gemini-2.5-flash-image", "Google: Nano Banana"),
+        ("openai/gpt-5-image-mini", "OpenAI: GPT-5 Image Mini"),
+        ("black-forest-labs/flux.2-pro", "Black Forest Labs: FLUX.2 Pro"),
+    ],
+    "video": [
+        ("google/veo-3.1-fast", "Google: Veo 3.1 Fast"),
+        ("openai/sora-2", "OpenAI: Sora 2"),
+    ],
 }
 
 
