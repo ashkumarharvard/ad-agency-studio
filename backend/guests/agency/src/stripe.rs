@@ -76,6 +76,9 @@ async fn handle(ev: &Json) -> R<()> {
       }
     }
     "invoice.paid" => {
+      if subscription_of(obj).is_empty() {
+        return Ok(());
+      }
       // The first invoice of a subscription is covered by checkout.session.completed.
       if str_of("billing_reason") == "subscription_create" {
         return Ok(());
@@ -89,6 +92,9 @@ async fn handle(ev: &Json) -> R<()> {
       mark_paid(agency_id, &period, amount, &str_of("id")).await?;
     }
     "invoice.payment_failed" => {
+      if subscription_of(obj).is_empty() {
+        return Ok(());
+      }
       exec(
         "UPDATE agencies SET subscription_status = 'past_due' WHERE stripe_customer_id = ?",
         vec![txt(str_of("customer"))],
@@ -105,6 +111,14 @@ async fn handle(ev: &Json) -> R<()> {
     _ => {}
   }
   Ok(())
+}
+
+/// Subscription an invoice belongs to (top-level field before Stripe API 2025-03, `parent` after).
+fn subscription_of(invoice: &Json) -> &str {
+  invoice["subscription"]
+    .as_str()
+    .or(invoice["parent"]["subscription_details"]["subscription"].as_str())
+    .unwrap_or_default()
 }
 
 fn parse_reference(r: &str) -> Option<(i64, String)> {
