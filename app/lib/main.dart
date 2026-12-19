@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:video_player_media_kit/video_player_media_kit.dart';
 
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
@@ -6,6 +7,7 @@ import 'state/app_state.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  VideoPlayerMediaKit.ensureInitialized(linux: true);
   final state = AppState();
   runApp(AppScope(state: state, child: const AdAgencyApp()));
   await state.init();

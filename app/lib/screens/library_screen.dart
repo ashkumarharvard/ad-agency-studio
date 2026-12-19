@@ -140,11 +140,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
             TextButton(
               onPressed: () async {
                 final Uint8List bytes = await loadContentBytes(s, c);
-                downloadBytes(
+                final path = await downloadBytes(
                   bytes,
                   '${c['file']?['filename'] ?? 'content-${c['id']}'}',
                   contentMime(c),
                 );
+                if (path != null && ctx.mounted) {
+                  showInfo(ctx, 'Saved to $path');
+                }
               },
               child: const Text('Download'),
             ),

@@ -92,7 +92,7 @@ class _BytesVideoState extends State<BytesVideo> {
     super.initState();
     final url = bytesToObjectUrl(widget.bytes, widget.mime);
     if (url == null) {
-      _error = 'Video playback is only supported on the web build';
+      _error = 'Video playback is not supported on this platform';
       return;
     }
     _controller = VideoPlayerController.networkUrl(Uri.parse(url))

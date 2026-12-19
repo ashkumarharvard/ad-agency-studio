@@ -44,6 +44,24 @@ cd ../app && flutter run -d web-server --web-port 8080 \
   --dart-define=OPENROUTER_BASE=http://127.0.0.1:4010/api/v1   # omit to use real OpenRouter
 ```
 
+## Linux desktop app
+
+The same Flutter code also builds as a native Linux (GTK) app that talks to the same TrailBase server.
+
+```bash
+# Build machine (Ubuntu/Debian): toolchain plus libmpv for video playback
+sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libmpv-dev
+cd app && flutter build linux --release --dart-define=TRAILBASE_URL=https://studio.example.com
+# Output: app/build/linux/x64/release/bundle/ (run ./ad_agency_studio; ship the whole folder)
+```
+
+- **Run it:** desktops running the app need GTK 3 and libmpv (`sudo apt-get install -y libgtk-3-0 libmpv2`).
+- **Downloads:** Library downloads are saved to `~/Downloads`.
+- **Video:** videos play through libmpv (`video_player_media_kit`).
+- **Links:** Connect account, Stripe and OpenRouter credit pages open in the system browser. After connecting an
+  account, refresh **Social accounts** in the app.
+- **CORS:** CORS doesn't apply to desktop apps, so OpenRouter and TrailBase calls work without browser restrictions.
+
 ## OpenRouter key and models
 
 - **Agency keys:** every agency uses its own OpenRouter key; there is no shared platform key.
