@@ -15,7 +15,6 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late final _a = AppScope.read(context).agency!;
   late final _name = TextEditingController(text: _a['name']);
-  late final _key = TextEditingController(text: _a['openrouter_key'] ?? '');
   late final _contactName = TextEditingController(
     text: _a['contact_name'] ?? '',
   );
@@ -29,7 +28,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     for (final k in ContentKind.values)
       k: _a['default_${k.name}_model'] as String?,
   };
-  bool _showKey = false;
 
   String? _v(TextEditingController c) =>
       c.text.trim().isEmpty ? null : c.text.trim();
@@ -42,7 +40,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'contact_name': _v(_contactName),
         'contact_email': _v(_contactEmail),
         'contact_phone': _v(_contactPhone),
-        'openrouter_key': _v(_key),
         for (final k in ContentKind.values)
           'default_${k.name}_model': _defaults[k],
       });
@@ -85,33 +82,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 16),
                 ],
-                if (_key.text.contains('FAKE'))
-                  Card(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    child: const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Text(
-                        'This agency still uses the FAKE placeholder OpenRouter key. Replace it with your agency\'s key from openrouter.ai/settings/keys before generating content.',
-                      ),
-                    ),
-                  ),
-                TextField(
-                  controller: _key,
-                  onChanged: (_) => setState(() {}),
-                  obscureText: !_showKey,
-                  decoration: InputDecoration(
-                    labelText: 'OpenRouter API key',
-                    helperText: 'Used by every member of this agency for generation. Each agency uses its own key. Set a spend limit on the key in OpenRouter.',
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _showKey ? Icons.visibility_off : Icons.visibility,
-                      ),
-                      onPressed: () => setState(() => _showKey = !_showKey),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
                 for (final k in ContentKind.values) ...[
                   DropdownButtonFormField<String?>(
                     initialValue:

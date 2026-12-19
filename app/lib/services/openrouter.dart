@@ -35,6 +35,17 @@ class Usage {
   final double cost;
   final String? generationId;
 
+  int get tokens =>
+      totalTokens == 0 ? promptTokens + completionTokens : totalTokens;
+
+  Map<String, dynamic> toRecord() => {
+    'prompt_tokens': promptTokens,
+    'completion_tokens': completionTokens,
+    'total_tokens': tokens,
+    'cost': cost,
+    'generation_id': generationId,
+  };
+
   const Usage({
     this.promptTokens = 0,
     this.completionTokens = 0,
@@ -77,6 +88,12 @@ class OpenRouterException implements Exception {
   const OpenRouterException(this.message);
   @override
   String toString() => message;
+}
+
+/// The video was generated (and billed) but could not be downloaded.
+class VideoDownloadException extends OpenRouterException {
+  final Usage usage;
+  const VideoDownloadException(super.message, this.usage);
 }
 
 /// Calls OpenRouter directly from the app over HTTPS.
@@ -173,6 +190,7 @@ class OpenRouterService {
   }
 
   /// Submits a video job, polls until completion and downloads the MP4.
+  /// [onSubmitted] receives the job id as soon as OpenRouter accepts the job.
   Future<GenerationResult> generateVideo(
     String model,
     String prompt, {
@@ -180,6 +198,7 @@ class OpenRouterService {
     String? aspectRatio,
     String? resolution,
     void Function(String status)? onProgress,
+    Future<void> Function(String jobId)? onSubmitted,
     Duration pollInterval = const Duration(seconds: 10),
     int maxPolls = 120,
   }) async {
@@ -189,13 +208,50 @@ class OpenRouterService {
       body: jsonEncode({
         'model': model,
         'prompt': prompt,
-        if (duration != null) 'duration': duration,
-        if (aspectRatio != null) 'aspect_ratio': aspectRatio,
-        if (resolution != null) 'resolution': resolution,
+        'duration': ?duration,
+        'aspect_ratio': ?aspectRatio,
+        'resolution': ?resolution,
       }),
     );
-    var job = _decode(submit);
-    final pollingUrl = job['polling_url'] as String;
+    final job = _decode(submit);
+    await onSubmitted?.call('${job['id']}');
+    return _pollVideo(
+      job,
+      onProgress: onProgress,
+      pollInterval: pollInterval,
+      maxPolls: maxPolls,
+    );
+  }
+
+  /// Continues a video job started earlier, e.g. after the app was closed.
+  Future<GenerationResult> resumeVideo(
+    String jobId, {
+    void Function(String status)? onProgress,
+    Duration pollInterval = const Duration(seconds: 10),
+    int maxPolls = 120,
+  }) async {
+    final job = _decode(
+      await _http.get(
+        Uri.parse('$openRouterBase/videos/$jobId'),
+        headers: _headers,
+      ),
+    );
+    return _pollVideo(
+      job,
+      onProgress: onProgress,
+      pollInterval: pollInterval,
+      maxPolls: maxPolls,
+    );
+  }
+
+  Future<GenerationResult> _pollVideo(
+    Map<String, dynamic> job, {
+    void Function(String status)? onProgress,
+    required Duration pollInterval,
+    required int maxPolls,
+  }) async {
+    final pollingUrl =
+        job['polling_url'] as String? ?? '$openRouterBase/videos/${job['id']}';
     for (var i = 0; i < maxPolls; i++) {
       final status = job['status'];
       onProgress?.call(
@@ -211,15 +267,22 @@ class OpenRouterService {
     if (job['status'] != 'completed') {
       throw const OpenRouterException('Video generation timed out');
     }
+    final usage = Usage.fromJson(
+      job['usage'],
+      generationId: job['generation_id'],
+    );
     final url = (job['unsigned_urls'] as List).first as String;
     final dl = await _http.get(Uri.parse(url), headers: _headers);
     if (dl.statusCode != 200) {
-      throw OpenRouterException('Video download failed (${dl.statusCode})');
+      throw VideoDownloadException(
+        'Video download failed (${dl.statusCode})',
+        usage,
+      );
     }
     return GenerationResult(
       bytes: dl.bodyBytes,
       mimeType: 'video/mp4',
-      usage: Usage.fromJson(job['usage'], generationId: job['generation_id']),
+      usage: usage,
     );
   }
 

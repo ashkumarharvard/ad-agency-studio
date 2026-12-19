@@ -46,16 +46,13 @@ class AppState extends ChangeNotifier {
   int? get agencyId => agency?['id'] as int?;
   bool get signedIn => userId != null;
 
-  /// The active agency's own OpenRouter key, set by its manager in Settings.
-  String? get openRouterKey => agency?['openrouter_key'] as String?;
-
-  /// New agencies start with a fake key until the manager enters a real one.
-  bool get openRouterKeyIsPlaceholder => (openRouterKey ?? '').contains('FAKE');
-
-  OpenRouterService? get openRouter {
-    final key = openRouterKey;
-    if (agency == null || key == null || key.isEmpty) return null;
-    return OpenRouterService(key);
+  /// OpenRouter client for a customer's own key (each customer is billed separately by
+  /// OpenRouter). Null when the customer has no key yet.
+  Future<OpenRouterService?> openRouterFor(int customerId) async {
+    final r = await api('customer_keys_view')
+        .read(RecordId.integer(customerId));
+    final key = '${r['openrouter_key'] ?? ''}'.trim();
+    return key.isEmpty ? null : OpenRouterService(key);
   }
 
   Future<void> loadApprovedModels() async {

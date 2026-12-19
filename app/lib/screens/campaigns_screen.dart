@@ -50,8 +50,9 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
               lastDate: DateTime(2035),
               initialDate: DateTime.now(),
             );
-            if (d != null)
+            if (d != null) {
               set(() => isStart ? start = toEpoch(d) : end = toEpoch(d));
+            }
           }
 
           return AlertDialog(

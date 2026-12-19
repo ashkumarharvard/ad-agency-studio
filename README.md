@@ -8,15 +8,15 @@ all persistence, auth and role checks are TrailBase record APIs with SQL access 
 
 | Role | Can do |
 |------|--------|
-| Admin (TrailBase admin user) | Create agencies, enroll managers, set monthly fee / payment link, confirm payments, approve OpenRouter models for all agencies, platform settings (Stripe, public URL) |
-| Manager | Enroll artists, agency customers, campaigns per customer + objectives + artist assignment, generate, view all usage/cost, social accounts per customer, billing, the agency's own OpenRouter key/credits |
+| Admin (TrailBase admin user) | Create agencies, enroll managers, set monthly fee / optional Stripe price per agency, confirm payments, approve OpenRouter models for all agencies, platform settings (Stripe, public URL) |
+| Manager | Enroll artists, agency customers, campaigns per customer + objectives + artist assignment, generate, view all usage/cost and reconciliation, social accounts and OpenRouter key per customer, subscription (subscribe, cancel anytime) |
 | Artist | Generate in assigned campaigns, shared library, own usage/cost only, schedule posts |
 
 ## Layout
 
 - `app/` – Flutter app (`trailbase` Dart client, OpenRouter text/image/video, calendar, dashboards)
 - `backend/traildepot/` – TrailBase depot: `migrations/` (schema) and `config.textproto` (record APIs + access rules)
-- `backend/guests/agency/` – Rust TrailBase handlers (WASM component): scheduled publishing job, Stripe webhook, Facebook/Instagram/TikTok "Connect account" OAuth, signed media links for Instagram
+- `backend/guests/agency/` – Rust TrailBase handlers (WASM component): scheduled publishing job, generation reconciliation job, Stripe Checkout/Portal/cancel + webhook, Facebook/Instagram/TikTok "Connect account" OAuth, signed media links for Instagram
 - `backend/scripts/gen_config.py` – regenerates `config.textproto` from the access-rule definitions
 - `backend/scripts/dev_seed.py` – creates local dev users
 - `backend/scripts/smoke_test.py` – end-to-end access-rule test against a running TrailBase
@@ -64,15 +64,29 @@ cd app && flutter build linux --release --dart-define=TRAILBASE_URL=https://stud
 
 ## OpenRouter key and models
 
-- **Agency keys:** every agency uses its own OpenRouter key; there is no shared platform key.
-- **Fake key:** each agency starts with the placeholder `sk-or-v1-FAKE-KEY-REPLACE-ME` in
-  `agencies.openrouter_key` (migration `U1798100000__agency_customers.sql`). The agency's manager replaces it in
-  **Settings**, or with SQL:
-  `sqlite3 traildepot/data/main.db "UPDATE agencies SET openrouter_key='sk-or-v1-…' WHERE id=<agency id>"`.
+- **Customer keys:** every customer brings its own OpenRouter key, entered by a manager under
+  **Customers → Edit**. Generations for a customer are billed by OpenRouter to that key, so each customer's
+  OpenRouter bill matches what the agency charges it. There is no agency or platform key.
 - **Model filter:** admins approve models per media type (text/image/video) on the **Models** page.
   The list applies to all agencies; the Generate dropdown shows only approved models for the selected type.
 - **Save on confirm:** generated results are only stored in the library after **Save to library**.
   Usage and cost are recorded for every generation, saved or not, because OpenRouter bills them.
+
+## Cost records and reconciliation
+
+- **Outbox:** the app writes a `started` row in `usage_records` *before* calling OpenRouter, then completes it
+  with tokens, cost and OpenRouter's generation id (or marks it `failed`). Saving content links the row in the
+  same write (`contents.usage_id`). A failed write is retried; Save stays disabled until the cost is recorded.
+- **Video jobs:** the job id is stored as soon as OpenRouter accepts it. If the app closes, **Generate →
+  Unfinished videos** resumes the download; after 25 minutes the server job finishes the row itself.
+- **Reconciliation job** (`reconcile-generations`, every minute): looks up each generation id at OpenRouter's
+  `/generation` endpoint and stores its billed `total_cost` (`billed_cost`), which the app then shows. Text
+  calls left `started` for 30 minutes are marked `interrupted`. Every 5 minutes it also stores each customer
+  key's spend from `/key`.
+- **Usage page:** each row shows a cost status: `verified` (matches OpenRouter's record), `checking`,
+  `reported` (OpenRouter returned no generation id, as with some image models), `failed` or `interrupted`.
+  Managers see a per-customer table of OpenRouter's bill vs the app's records this UTC month, and can export
+  CSV. A difference means the key was used outside the app or a call was interrupted.
 - **Uploads:** **Library → Upload** adds your own text, image or video (up to 100 MB).
 
 ## Agency customers
@@ -191,17 +205,23 @@ admin UI (`https://studio.example.com/_/admin/`) and tick *admin*.
 
 1. **Platform settings:** set *Public URL* to `https://studio.example.com`.
 2. **Models:** approve the text, image and video models agencies may use.
-3. **Admin:** create agencies and enroll managers. Each manager replaces the fake OpenRouter key in
-   **Settings**, adds customers, and invites artists.
+3. **Admin:** create agencies and enroll managers. Each manager adds customers (with each customer's
+   OpenRouter key) and invites artists.
 
-**Stripe (monthly fees):**
-1. Create a recurring Stripe Payment Link per agency and paste it in **Admin → Edit agency → Card payment link**.
-   The app adds `client_reference_id=agency-<id>-<yyyy-mm>` so payments map to the agency.
-2. In Stripe → Developers → Webhooks, add endpoint `https://studio.example.com/api/agency/stripe/webhook`
+**Stripe (agency subscriptions, cancel anytime):**
+1. In Stripe, create a product with a monthly recurring price and copy its `price_…` id. In
+   **Settings → Billing → Customer portal**, enable cancellation, payment-method updates and invoice history.
+2. In **Platform settings**, paste the Stripe secret key (or a restricted key with write access to Checkout
+   Sessions, Customer Portal sessions and Subscriptions) and the price id. An agency can use a different price
+   under **Admin → Edit agency**.
+3. In Stripe → Developers → Webhooks, add endpoint `https://studio.example.com/api/agency/stripe/webhook`
    with events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `invoice.paid`,
-   `invoice.payment_failed`, `customer.subscription.deleted`.
-3. Paste the endpoint's signing secret (`whsec_…`) in **Platform settings**. Paid checkouts then mark the
-   payment paid and keep the agency active; an hourly job marks lapsed agencies `past_due`.
+   `invoice.payment_failed`, `customer.subscription.created`, `customer.subscription.updated`,
+   `customer.subscription.deleted`, and paste its signing secret (`whsec_…`) in **Platform settings**.
+
+Managers then use **Billing**: *Subscribe* opens Stripe Checkout; *Cancel subscription* stops renewal at the
+end of the paid month (access continues until then) and *Resume* undoes it; *Manage billing* opens the Stripe
+Customer Portal for cards and invoices. Card data stays with Stripe.
 
 Each agency customer brings its own Meta and TikTok developer apps, so the steps below are done per
 customer, and every customer's app registers the same redirect URIs.
@@ -248,7 +268,8 @@ All configuration, including API keys, is entered in the app and stored in Trail
 
 | Secret | Entered by | Who can read it back |
 |--------|-----------|----------------------|
-| Agency OpenRouter key | Manager (**Settings**) | Members of that agency (generation runs in their browser) |
+| Customer OpenRouter key | Manager (**Customers**) | Members of that customer's agency, via `customer_keys_view` (generation runs on their device); the UI shows only `sk-or-…1234` |
+| Stripe secret key | Admin (**Platform settings**) | Nobody through the API; the Rust handlers only |
 | Stripe webhook secret | Admin (**Platform settings**) | Nobody through the API; the Rust handlers only |
 | Meta app secret, TikTok client secret (per customer) | Manager (**Customers**) | Nobody through the API; the Rust handlers only |
 | Social account access/refresh tokens | Manager (**Social accounts** or Connect) | Nobody through the API; the Rust handlers only |
@@ -260,9 +281,11 @@ permissions and encrypted backups as above.
 
 ## Known limits
 
-- An agency's OpenRouter key is readable by all its members, because generation calls OpenRouter
-  from the browser (TrailBase handlers stop after 20 s, too short for image/video). Use keys with spend limits.
+- A customer's OpenRouter key is readable by members of its agency, because generation calls OpenRouter
+  from their device (TrailBase handlers stop after 20 s, too short for image/video). Use keys with spend limits.
+- Instagram only accepts JPEG photos: PNG/WebP/GIF images are converted to JPEG (transparency on white) when
+  Instagram fetches them; the stored original is unchanged.
 - OpenRouter has no credit-purchase API; "Buy credits" opens OpenRouter's checkout.
-- Card fees use a Stripe Payment Link confirmed by the Stripe webhook; admins can still mark payments paid manually.
+- Subscription state comes from Stripe webhooks; admins can still mark payments paid manually.
 - TikTok accepts video posts only; Instagram accepts images and videos (reels), not text-only posts.
 - New self-registered accounts need email verification (configure SMTP in TrailBase); admins can create verified manager accounts in-app.

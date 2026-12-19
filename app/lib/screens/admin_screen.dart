@@ -41,7 +41,7 @@ class _AdminScreenState extends State<AdminScreen> {
     final fee = TextEditingController(
       text: '${agency?['monthly_fee'] ?? 99.0}',
     );
-    final link = TextEditingController(text: agency?['payment_link'] ?? '');
+    final price = TextEditingController(text: agency?['stripe_price_id'] ?? '');
     final contactName = TextEditingController(
       text: agency?['contact_name'] ?? '',
     );
@@ -94,9 +94,10 @@ class _AdminScreenState extends State<AdminScreen> {
                     ),
                   ),
                   TextField(
-                    controller: link,
+                    controller: price,
                     decoration: const InputDecoration(
-                      labelText: 'Card payment link (e.g. Stripe Payment Link)',
+                      labelText: 'Stripe price ID (optional)',
+                      helperText: 'Leave empty to use the platform price from Platform settings.',
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -140,7 +141,7 @@ class _AdminScreenState extends State<AdminScreen> {
       'contact_email': optional(contactEmail),
       'contact_phone': optional(contactPhone),
       'monthly_fee': double.tryParse(fee.text) ?? 99.0,
-      'payment_link': link.text.trim().isEmpty ? null : link.text.trim(),
+      'stripe_price_id': optional(price),
       'subscription_status': status,
     };
     final saved = await guard(context, () async {

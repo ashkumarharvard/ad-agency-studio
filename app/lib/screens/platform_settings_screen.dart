@@ -12,9 +12,23 @@ const _fields = [
     'e.g. https://studio.example.com. Used for OAuth callbacks and Instagram media links.',
     false,
   ),
+  (
+    'stripe_secret_key',
+    'Stripe secret key',
+    'sk_live_… or a restricted key with Checkout, Customer Portal and Subscriptions write access.',
+    true,
+  ),
+  (
+    'stripe_price_id',
+    'Stripe price ID of the monthly subscription',
+    'price_… (recurring). An agency can override it in Agencies.',
+    false,
+  ),
   ('stripe_webhook_secret', 'Stripe webhook signing secret', 'whsec_…', true),
   ('facebook_graph_base', 'Facebook Graph API base URL', '', false),
   ('tiktok_api_base', 'TikTok API base URL', '', false),
+  ('stripe_api_base', 'Stripe API base URL', '', false),
+  ('openrouter_api_base', 'OpenRouter API base URL (cost checks)', '', false),
 ];
 
 /// Platform-wide settings shared by all agencies (platform admins only).
@@ -136,6 +150,8 @@ class _PlatformSettingsScreenState extends State<PlatformSettingsScreen> {
                   const SizedBox(height: 8),
                   SelectableText(
                     'Stripe webhook: $base/api/agency/stripe/webhook\n'
+                    '  events: checkout.session.completed, invoice.paid, invoice.payment_failed,\n'
+                    '  customer.subscription.updated, customer.subscription.deleted\n'
                     'Meta OAuth redirect: $base/api/agency/oauth/facebook/callback\n'
                     'TikTok OAuth redirect: $base/api/agency/oauth/tiktok/callback\n'
                     'Register the OAuth redirects in every customer\'s Meta and TikTok app.',

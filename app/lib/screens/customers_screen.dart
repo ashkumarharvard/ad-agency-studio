@@ -47,6 +47,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final ttKey = TextEditingController(text: c?['tiktok_client_key'] ?? '');
     // Secrets are write-only: the fields start empty and only a masked hint is shown.
     final fbSecret = TextEditingController();
+    final orKey = TextEditingController();
     final ttSecret = TextEditingController();
     String? savedHint(String field) {
       final hint = '${c?['${field}_hint'] ?? ''}';
@@ -84,6 +85,16 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   keyboardType: type,
                   decoration: InputDecoration(labelText: '$label (optional)'),
                 ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: orKey,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: 'OpenRouter API key',
+                  helperText: savedHint('openrouter_key') ?? "The customer's own key from openrouter.ai/settings/keys. Generations for this customer are billed to it. Set a spend limit on the key.",
+                  helperMaxLines: 3,
+                ),
+              ),
               const SizedBox(height: 16),
               Text(
                 "This customer's developer apps, used to connect its Facebook, Instagram and TikTok accounts.",
@@ -150,6 +161,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
         'facebook_app_secret': fbSecret.text.trim(),
       if (ttSecret.text.trim().isNotEmpty)
         'tiktok_client_secret': ttSecret.text.trim(),
+      if (orKey.text.trim().isNotEmpty) 'openrouter_key': orKey.text.trim(),
     };
     final saved = await guard(context, () async {
       if (c == null) {
@@ -208,6 +220,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
                           'Contact: $ct',
                         '${campaigns.where((x) => x['customer_id'] == c['id']).length} campaign(s)',
                         '${accounts.where((x) => x['customer_id'] == c['id']).length} social account(s)',
+                        if ('${c['openrouter_key_hint']}'.isEmpty)
+                          'OpenRouter key not set'
+                        else if (c['openrouter_usage_month'] != null)
+                          'OpenRouter this month: ${money(c['openrouter_usage_month'])}',
                         if ('${c['facebook_app_id']}'.isEmpty ||
                             '${c['facebook_app_secret_hint']}'.isEmpty)
                           'Meta app not set',
