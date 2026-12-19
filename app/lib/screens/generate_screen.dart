@@ -474,7 +474,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
       _model.text = '${u['model'] ?? ''}';
       _prompt.text = '${u['prompt'] ?? ''}';
       _settings.load(request['settings'] as Map? ?? request);
-      _settings.fit(_kind, _caps);
+      // Without the catalog the caps are unknown; _loadCatalog fits once it arrives.
+      if (_modelCache[_kind] != null) _settings.fit(_kind, _caps);
       _usageId = id;
       _progress = 'Resuming video job…';
     });
