@@ -204,6 +204,10 @@ expect("moving a campaign moves its content", 200 if call("GET", f"/api/records/
 s, sm = create("schedules", {"agency_id": int(agency), "content_id": int(cm), "social_account_id": int(social2), "scheduled_at": 1900000000, "created_by": mgr["sub"]}, mgr)
 expect("campaign with queued posts keeps its customer", call("PATCH", f"/api/records/v1/campaigns/{campm}", {"customer_id": int(cust)}, mgr)[0], False)
 expect("content with queued posts keeps its campaign's customer", call("PATCH", f"/api/records/v1/contents/{cm}", {"campaign_id": int(camp)}, mgr)[0], False)
+call("PATCH", f"/api/records/v1/schedules/{sm}", {"status": "cancelled"}, mgr)
+call("PATCH", f"/api/records/v1/campaigns/{campm}", {"customer_id": int(cust)}, mgr)
+call("PATCH", f"/api/records/v1/schedules/{sm}", {"status": "scheduled"}, mgr)
+expect("campaign with a mismatched post can still be renamed", call("PATCH", f"/api/records/v1/campaigns/{campm}", {"customer_id": int(cust), "name": "Mover 2"}, mgr)[0], True)
 
 if "--handlers" in sys.argv:
     import handler_checks
