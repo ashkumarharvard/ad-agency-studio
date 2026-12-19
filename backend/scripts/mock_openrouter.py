@@ -131,6 +131,10 @@ class Handler(BaseHTTPRequestHandler):
         LAST[p.rsplit("/", 1)[-1]] = body
         if p == "/api/v1/chat/completions":
             prompt = body["messages"][-1]["content"]
+            if isinstance(prompt, list):
+                images = sum(1 for part in prompt if part.get("type") == "image_url")
+                prompt = " ".join(part.get("text", "") for part in prompt if part.get("type") == "text")
+                prompt += f" [{images} image(s) attached]"
             system = next((m["content"] for m in body["messages"] if m["role"] == "system"), "")
             text = f"[mock {body['model']}] Ad copy for: {prompt}\n\n{('Context used: ' + system) if system else ''}"
             return self._send(200, {"id": "gen-text-1", "choices": [{"message": {"role": "assistant", "content": text}}],
