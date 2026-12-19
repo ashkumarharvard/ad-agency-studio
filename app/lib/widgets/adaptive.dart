@@ -53,35 +53,36 @@ class ListDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = WindowSize.of(context);
-    if (!size.twoPane) return list;
     final cs = Theme.of(context).colorScheme;
+    // The list keeps its place in the tree in both layouts, so its state survives resizing.
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(child: list),
-        Padding(
-          padding: EdgeInsets.fromLTRB(0, 8, size.margin, size.margin),
-          child: SizedBox(
-            width: size.paneWidth,
-            child: Material(
-              color: cs.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
-              child:
-                  detail ??
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        emptyHint,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: cs.onSurfaceVariant),
+        if (size.twoPane)
+          Padding(
+            padding: EdgeInsets.fromLTRB(0, 8, size.margin, size.margin),
+            child: SizedBox(
+              width: size.paneWidth,
+              child: Material(
+                color: cs.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child:
+                    detail ??
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          emptyHint,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: cs.onSurfaceVariant),
+                        ),
                       ),
                     ),
-                  ),
+              ),
             ),
           ),
-        ),
       ],
     );
   }

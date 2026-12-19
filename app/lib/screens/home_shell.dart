@@ -55,6 +55,11 @@ class _HomeShellState extends State<HomeShell> {
   final _scaffold = GlobalKey<ScaffoldState>();
   String _selected = '';
 
+  /// The page moves between layouts when the window crosses a size class; a global
+  /// key keeps its state (e.g. an unsaved generation) instead of rebuilding it.
+  GlobalKey _bodyKey = GlobalKey();
+  String _bodyId = '';
+
   List<_Dest> _destinations(AppState s) {
     final role = s.role;
     final member = role == Role.manager || role == Role.artist;
@@ -212,10 +217,12 @@ class _HomeShellState extends State<HomeShell> {
     final bar = _barDests(dests);
     final hasMore = bar.length < dests.length;
 
-    final body = KeyedSubtree(
-      key: ValueKey('${current.label}-${s.agencyId}-${s.refreshTick}'),
-      child: current.build(),
-    );
+    final bodyId = '${current.label}-${s.agencyId}-${s.refreshTick}';
+    if (bodyId != _bodyId) {
+      _bodyId = bodyId;
+      _bodyKey = GlobalKey();
+    }
+    final body = KeyedSubtree(key: _bodyKey, child: current.build());
 
     Widget drawer({required bool modal}) => NavigationDrawer(
       selectedIndex: index,
