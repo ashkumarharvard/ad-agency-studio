@@ -82,6 +82,12 @@ class _Data {
         .toList();
   }
 
+  /// What OpenRouter billed this month on the customers' own keys,
+  /// including any use of those keys outside this app.
+  double keyBill({int? agency}) => customers
+      .where((c) => agency == null || c['agency_id'] == agency)
+      .fold(0.0, (t, c) => t + ((c['openrouter_usage_month'] ?? 0) as num));
+
   Rec? accountOf(Object? id) =>
       accounts.where((a) => a['id'] == id).firstOrNull;
 }
@@ -341,9 +347,9 @@ class _PlatformPane extends StatelessWidget {
               Icons.credit_card,
             ),
             stat(
-              'OpenRouter spend',
-              money(total),
-              'This UTC month, all customers',
+              'OpenRouter bill',
+              money(d.keyBill()),
+              'This UTC month on customer keys · ${money(total)} recorded in app',
               Icons.payments_outlined,
             ),
             stat(
@@ -357,7 +363,7 @@ class _PlatformPane extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         Text(
-          'Agencies by spend this month',
+          'Agencies by recorded spend this month',
           style: theme.textTheme.titleMedium,
         ),
         const SizedBox(height: 8),
@@ -391,7 +397,8 @@ class _PlatformPane extends StatelessWidget {
                     Text(
                       '${d.customersOf(a['id']).length} customers · '
                       '${d.contentsOf(agency: a['id']).length} items · '
-                      '${money(spend[a['id']]!)} this month',
+                      '${money(spend[a['id']]!)} recorded · '
+                      '${money(d.keyBill(agency: a['id']))} OpenRouter bill',
                       style: theme.textTheme.bodySmall,
                     ),
                     const SizedBox(height: 6),
@@ -543,7 +550,11 @@ class _AgencyPane extends StatelessWidget {
                           : 'Subscription on file',
                     ),
                     kv(
-                      'OpenRouter this month',
+                      'OpenRouter bill this month',
+                      "${money(d.keyBill(agency: a['id']))} on customers' keys",
+                    ),
+                    kv(
+                      'Recorded in app',
                       money(_sum(d.usageOf(agency: a['id']), since: month)),
                     ),
                     const SizedBox(height: 12),
