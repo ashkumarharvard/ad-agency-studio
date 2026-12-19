@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import '../widgets/adaptive.dart';
 import 'admin_screen.dart';
 import 'billing_screen.dart';
 import 'calendar_screen.dart';
@@ -20,10 +21,29 @@ import 'usage_screen.dart';
 class _Dest {
   final String label;
   final IconData icon;
+  final IconData selectedIcon;
+  final String section;
+
+  /// Primary destinations go in the bottom bar and the rail.
+  final bool primary;
   final Widget Function() build;
-  const _Dest(this.label, this.icon, this.build);
+  const _Dest(
+    this.label,
+    this.icon,
+    this.selectedIcon,
+    this.section,
+    this.build, {
+    this.primary = false,
+  });
 }
 
+/// Bottom bars hold at most five items: four destinations plus More.
+const _maxBarItems = 5;
+
+/// Material 3 adaptive navigation:
+/// - compact (<600): top app bar, bottom navigation bar, More opens a modal drawer
+/// - medium/expanded (600–1199): navigation rail with a menu button for the modal drawer
+/// - large (≥1200): standard navigation drawer, always open
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -32,74 +52,154 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
+  final _scaffold = GlobalKey<ScaffoldState>();
   String _selected = '';
 
   List<_Dest> _destinations(AppState s) {
     final role = s.role;
+    final member = role == Role.manager || role == Role.artist;
     return [
-      if (s.isAdmin)
-        _Dest(
-          'Admin',
-          Icons.admin_panel_settings_outlined,
-          () => const AdminScreen(),
-        ),
       if (s.isAdmin) ...[
-        _Dest('Models', Icons.tune, () => const ModelsScreen()),
+        _Dest(
+          'Agencies',
+          Icons.admin_panel_settings_outlined,
+          Icons.admin_panel_settings,
+          'Platform',
+          () => const AdminScreen(),
+          primary: true,
+        ),
+        _Dest(
+          'Models',
+          Icons.tune_outlined,
+          Icons.tune,
+          'Platform',
+          () => const ModelsScreen(),
+          primary: !member,
+        ),
         if (role == Role.admin)
-          _Dest('Feedback', Icons.star_outline, () => const FeedbackScreen()),
+          _Dest(
+            'Feedback',
+            Icons.star_outline,
+            Icons.star,
+            'Platform',
+            () => const FeedbackScreen(),
+            primary: true,
+          ),
         _Dest(
           'Platform settings',
           Icons.settings_applications_outlined,
+          Icons.settings_applications,
+          'Platform',
           () => const PlatformSettingsScreen(),
+          primary: !member,
         ),
       ],
-      if (role == Role.manager || role == Role.artist) ...[
-        _Dest('Generate', Icons.auto_awesome, () => const GenerateScreen()),
+      if (member) ...[
+        _Dest(
+          'Generate',
+          Icons.auto_awesome_outlined,
+          Icons.auto_awesome,
+          'Create',
+          () => const GenerateScreen(),
+          primary: true,
+        ),
         _Dest(
           'Library',
           Icons.photo_library_outlined,
+          Icons.photo_library,
+          'Create',
           () => const LibraryScreen(),
-        ),
-        _Dest(
-          'Customers',
-          Icons.storefront_outlined,
-          () => const CustomersScreen(),
-        ),
-        _Dest(
-          'Campaigns',
-          Icons.campaign_outlined,
-          () => const CampaignsScreen(),
+          primary: true,
         ),
         _Dest(
           'Calendar',
           Icons.calendar_month_outlined,
+          Icons.calendar_month,
+          'Create',
           () => const CalendarScreen(),
-        ),
-        _Dest('Usage', Icons.insights_outlined, () => const UsageScreen()),
-        _Dest('Feedback', Icons.star_outline, () => const FeedbackScreen()),
-      ],
-      if (role == Role.manager) ...[
-        _Dest('Team', Icons.group_outlined, () => const TeamScreen()),
-        _Dest(
-          'Social accounts',
-          Icons.share_outlined,
-          () => const SocialScreen(),
+          primary: true,
         ),
         _Dest(
-          'Billing & credits',
-          Icons.credit_card,
-          () => const BillingScreen(),
+          'Campaigns',
+          Icons.campaign_outlined,
+          Icons.campaign,
+          'Manage',
+          () => const CampaignsScreen(),
+          primary: true,
         ),
         _Dest(
-          'Settings',
-          Icons.settings_outlined,
-          () => const SettingsScreen(),
+          'Customers',
+          Icons.storefront_outlined,
+          Icons.storefront,
+          'Manage',
+          () => const CustomersScreen(),
+        ),
+        if (role == Role.manager) ...[
+          _Dest(
+            'Team',
+            Icons.group_outlined,
+            Icons.group,
+            'Manage',
+            () => const TeamScreen(),
+          ),
+          _Dest(
+            'Social accounts',
+            Icons.share_outlined,
+            Icons.share,
+            'Manage',
+            () => const SocialScreen(),
+          ),
+        ],
+        _Dest(
+          'Usage',
+          Icons.insights_outlined,
+          Icons.insights,
+          'Account',
+          () => const UsageScreen(),
+        ),
+        if (role == Role.manager) ...[
+          _Dest(
+            'Billing & credits',
+            Icons.credit_card_outlined,
+            Icons.credit_card,
+            'Account',
+            () => const BillingScreen(),
+          ),
+          _Dest(
+            'Settings',
+            Icons.settings_outlined,
+            Icons.settings,
+            'Account',
+            () => const SettingsScreen(),
+          ),
+        ],
+        _Dest(
+          'Feedback',
+          Icons.star_outline,
+          Icons.star,
+          'Account',
+          () => const FeedbackScreen(),
         ),
       ],
       if (s.pendingInvites.isNotEmpty || (role == null && !s.isAdmin))
-        _Dest('Invitations', Icons.mail_outline, () => const InvitesScreen()),
+        _Dest(
+          'Invitations',
+          Icons.mail_outline,
+          Icons.mail,
+          'Account',
+          () => const InvitesScreen(),
+          primary: role == null && !s.isAdmin,
+        ),
     ];
   }
+
+  /// Bar/rail destinations: all of them when they fit, else the primary ones.
+  List<_Dest> _barDests(List<_Dest> dests) {
+    if (dests.length <= _maxBarItems) return dests;
+    return dests.where((d) => d.primary).take(_maxBarItems - 1).toList();
+  }
+
+  void _go(_Dest d) => setState(() => _selected = d.label);
 
   @override
   Widget build(BuildContext context) {
@@ -108,136 +208,258 @@ class _HomeShellState extends State<HomeShell> {
     var index = dests.indexWhere((d) => d.label == _selected);
     if (index < 0) index = 0;
     final current = dests[index];
-    final memberAgencies = s.isAdmin
-        ? s.agencies
-        : s.agencies
-              .where((a) => s.memberships.any((m) => m['agency_id'] == a['id']))
-              .toList();
-
-    // Phone widths keep only the menu, agency picker, Refresh and Sign out.
-    final compact = MediaQuery.sizeOf(context).width < 600;
-    final appBar = AppBar(
-      title: compact ? null : const Text('Ad Agency Studio'),
-      actions: [
-        if (memberAgencies.isNotEmpty)
-          Container(
-            width: compact ? 150 : null,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: DropdownButton<int?>(
-              value: s.agencyId,
-              isExpanded: compact,
-              // Menu items wrap instead of truncating, so similar long names stay distinguishable.
-              itemHeight: null,
-              selectedItemBuilder: (context) => [
-                if (s.isAdmin)
-                  const Text('All agencies', overflow: TextOverflow.ellipsis),
-                for (final a in memberAgencies)
-                  Text(a['name'], overflow: TextOverflow.ellipsis),
-              ],
-              hint: const Text('Select agency'),
-              underline: const SizedBox(),
-              items: [
-                if (s.isAdmin)
-                  const DropdownMenuItem(
-                    value: null,
-                    child: Text('All agencies'),
-                  ),
-                for (final a in memberAgencies)
-                  DropdownMenuItem(
-                    value: a['id'] as int,
-                    child: Text(a['name']),
-                  ),
-              ],
-              onChanged: (id) => s.selectAgency(
-                memberAgencies.where((a) => a['id'] == id).firstOrNull,
-              ),
-            ),
-          ),
-        if (s.role != null && !compact)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Chip(label: Text(s.role!.name.toUpperCase())),
-          ),
-        if (!compact)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Center(child: Text(s.email)),
-          ),
-        IconButton(
-          tooltip: 'Refresh',
-          icon: const Icon(Icons.refresh),
-          onPressed: () => s.refresh(),
-        ),
-        IconButton(
-          tooltip: 'Sign out ${s.email}',
-          icon: const Icon(Icons.logout),
-          onPressed: () => s.logout(),
-        ),
-      ],
-    );
+    final size = WindowSize.of(context);
+    final bar = _barDests(dests);
+    final hasMore = bar.length < dests.length;
 
     final body = KeyedSubtree(
       key: ValueKey('${current.label}-${s.agencyId}-${s.refreshTick}'),
       child: current.build(),
     );
 
-    return LayoutBuilder(
-      builder: (context, c) {
-        if (c.maxWidth >= 900) {
-          return Scaffold(
-            appBar: appBar,
-            body: Row(
-              children: [
-                SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: c.maxHeight - 64),
-                    child: IntrinsicHeight(
-                      child: NavigationRail(
-                        extended: c.maxWidth >= 1200,
-                        selectedIndex: index,
-                        labelType: c.maxWidth >= 1200
-                            ? NavigationRailLabelType.none
-                            : NavigationRailLabelType.all,
-                        onDestinationSelected: (i) =>
-                            setState(() => _selected = dests[i].label),
-                        destinations: [
-                          for (final d in dests)
-                            NavigationRailDestination(
-                              icon: Icon(d.icon),
-                              label: Text(d.label),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(child: body),
-              ],
-            ),
-          );
-        }
-        return Scaffold(
-          appBar: appBar,
-          drawer: Drawer(
-            child: ListView(
-              children: [
-                for (final d in dests)
-                  ListTile(
-                    leading: Icon(d.icon),
-                    title: Text(d.label),
-                    selected: d == current,
-                    onTap: () {
-                      setState(() => _selected = d.label);
-                      Navigator.pop(context);
-                    },
-                  ),
-              ],
-            ),
-          ),
-          body: body,
-        );
+    Widget drawer({required bool modal}) => NavigationDrawer(
+      selectedIndex: index,
+      tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+      onDestinationSelected: (i) {
+        _go(dests[i]);
+        if (modal) Navigator.pop(context);
       },
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(28, 16, 16, 8),
+          child: Text(
+            'Ad Agency Studio',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+        ),
+        for (final (i, d) in dests.indexed) ...[
+          if (i == 0 || dests[i - 1].section != d.section) ...[
+            if (i > 0)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(28, 8, 28, 0),
+                child: Divider(),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(28, 12, 16, 8),
+              child: Text(
+                d.section,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+          ],
+          NavigationDrawerDestination(
+            icon: Icon(d.icon),
+            selectedIcon: Icon(d.selectedIcon),
+            label: Text(d.label),
+          ),
+        ],
+        const SizedBox(height: 16),
+      ],
+    );
+
+    final appBar = AppBar(
+      // Compact windows name the current page here; wider ones show it in the page header.
+      title: Text(
+        size.isCompact ? current.label : 'Ad Agency Studio',
+        overflow: TextOverflow.ellipsis,
+      ),
+      automaticallyImplyLeading: false,
+      titleSpacing: size.margin,
+      actionsPadding: EdgeInsets.only(right: size.margin - 8),
+      actions: [
+        _AgencyPicker(compact: size.isCompact),
+        const SizedBox(width: 8),
+        const _AccountMenu(),
+      ],
+    );
+
+    // Back on Android returns to the first page before leaving the app.
+    Widget scaffold;
+    if (size.isCompact) {
+      final barIndex = bar.indexOf(current);
+      scaffold = Scaffold(
+        key: _scaffold,
+        appBar: appBar,
+        drawer: hasMore ? drawer(modal: true) : null,
+        body: body,
+        bottomNavigationBar: bar.length < 2
+            ? null
+            : NavigationBar(
+                selectedIndex: barIndex < 0 ? bar.length : barIndex,
+                labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                onDestinationSelected: (i) => i < bar.length
+                    ? _go(bar[i])
+                    : _scaffold.currentState?.openDrawer(),
+                destinations: [
+                  for (final d in bar)
+                    NavigationDestination(
+                      icon: Icon(d.icon),
+                      selectedIcon: Icon(d.selectedIcon),
+                      label: d.label,
+                      tooltip: d.label,
+                    ),
+                  if (hasMore)
+                    const NavigationDestination(
+                      icon: Icon(Icons.menu),
+                      label: 'More',
+                      tooltip: 'All pages',
+                    ),
+                ],
+              ),
+      );
+    } else if (size.index < WindowSize.large.index) {
+      final railIndex = bar.indexOf(current);
+      scaffold = Scaffold(
+        key: _scaffold,
+        appBar: appBar,
+        drawer: hasMore ? drawer(modal: true) : null,
+        body: SafeArea(
+          top: false,
+          child: Row(
+            children: [
+              NavigationRail(
+                selectedIndex: railIndex < 0 ? null : railIndex,
+                labelType: NavigationRailLabelType.all,
+                groupAlignment: -1,
+                leading: hasMore
+                    ? Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: IconButton(
+                          tooltip: 'All pages',
+                          icon: const Icon(Icons.menu),
+                          onPressed: () => _scaffold.currentState?.openDrawer(),
+                        ),
+                      )
+                    : null,
+                onDestinationSelected: (i) => _go(bar[i]),
+                destinations: [
+                  for (final d in bar)
+                    NavigationRailDestination(
+                      icon: Icon(d.icon),
+                      selectedIcon: Icon(d.selectedIcon),
+                      label: Text(d.label),
+                    ),
+                ],
+              ),
+              Expanded(child: body),
+            ],
+          ),
+        ),
+      );
+    } else {
+      scaffold = Scaffold(
+        key: _scaffold,
+        appBar: appBar,
+        body: Row(
+          children: [
+            SizedBox(width: 300, child: drawer(modal: false)),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
+    return PopScope(
+      canPop: index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _go(dests.first);
+      },
+      child: scaffold,
+    );
+  }
+}
+
+class _AgencyPicker extends StatelessWidget {
+  final bool compact;
+  const _AgencyPicker({required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final agencies = s.isAdmin
+        ? s.agencies
+        : s.agencies
+              .where((a) => s.memberships.any((m) => m['agency_id'] == a['id']))
+              .toList();
+    if (agencies.isEmpty) return const SizedBox();
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: compact ? 140 : 240),
+      child: DropdownButton<int?>(
+        value: s.agencyId,
+        isExpanded: compact,
+        // Menu items wrap instead of truncating, so similar long names stay distinguishable.
+        itemHeight: null,
+        borderRadius: BorderRadius.circular(12),
+        selectedItemBuilder: (context) => [
+          if (s.isAdmin)
+            const Text('All agencies', overflow: TextOverflow.ellipsis),
+          for (final a in agencies)
+            Text(a['name'], overflow: TextOverflow.ellipsis),
+        ],
+        hint: const Text('Select agency'),
+        underline: const SizedBox(),
+        items: [
+          if (s.isAdmin)
+            const DropdownMenuItem(value: null, child: Text('All agencies')),
+          for (final a in agencies)
+            DropdownMenuItem(value: a['id'] as int, child: Text(a['name'])),
+        ],
+        onChanged: (id) =>
+            s.selectAgency(agencies.where((a) => a['id'] == id).firstOrNull),
+      ),
+    );
+  }
+}
+
+/// Account button: email, role, Refresh and Sign out in one menu.
+class _AccountMenu extends StatelessWidget {
+  const _AccountMenu();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+    return MenuAnchor(
+      alignmentOffset: const Offset(-200, 4),
+      menuChildren: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(s.email, style: Theme.of(context).textTheme.titleSmall),
+              if (s.role != null)
+                Text(
+                  s.role!.name[0].toUpperCase() + s.role!.name.substring(1),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.refresh),
+          onPressed: s.refresh,
+          child: const Text('Refresh'),
+        ),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.logout),
+          onPressed: s.logout,
+          child: const Text('Sign out'),
+        ),
+      ],
+      builder: (context, menu, _) => IconButton(
+        tooltip: 'Account: ${s.email}',
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        icon: CircleAvatar(
+          radius: 16,
+          backgroundColor: cs.primaryContainer,
+          foregroundColor: cs.onPrimaryContainer,
+          child: Text(
+            s.email.isEmpty ? '?' : s.email[0].toUpperCase(),
+            style: const TextStyle(fontSize: 14),
+          ),
+        ),
+      ),
     );
   }
 }

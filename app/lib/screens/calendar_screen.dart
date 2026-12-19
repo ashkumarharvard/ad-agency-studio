@@ -3,6 +3,7 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:trailbase/trailbase.dart';
 
 import '../state/app_state.dart';
+import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
 import '../widgets/media_view.dart';
 import 'schedule_dialog.dart';
@@ -24,6 +25,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
   DateTime _focused = DateTime.now();
   DateTime _selected = DateTime.now();
 
+  /// Post shown in the detail pane on expanded windows.
+  int? _postId;
+
   Future<_CalData> _load() async {
     final s = AppScope.read(context);
     final r = await Future.wait([
@@ -41,9 +45,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
   void _reload() => setState(() => _f = _load());
 
   /// Queues a post for the publishing job, which runs every minute in TrailBase.
-  Future<void> _publishNow(Rec item) async {
+  Future<bool> _publishNow(Rec item) async {
     final s = AppScope.read(context);
-    if (await guard(
+    final ok = await guard(
       context,
       () => s.api('schedules').update(RecordId.integer(item['id']), {
         'status': 'scheduled',
@@ -51,9 +55,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
         'error': null,
       }),
       success: 'Queued. It is posted within a minute.',
-    )) {
-      _reload();
-    }
+    );
+    if (ok) _reload();
+    return ok;
   }
 
   @override
@@ -63,7 +67,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       title: 'Posting calendar',
       actions: [
         const Padding(
-          padding: EdgeInsets.only(right: 12),
+          padding: EdgeInsets.symmetric(horizontal: 12),
           child: Tooltip(
             message: 'TrailBase posts due items automatically every minute, even when nobody has the app open.',
             child: Icon(Icons.schedule_send_outlined),
@@ -99,73 +103,87 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     (s.isManager || x['created_by'] == s.userId),
               )
               .toList();
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (waiting.isNotEmpty)
-                Card(
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  child: ExpansionTile(
-                    initiallyExpanded: s.isManager,
-                    leading: const Icon(Icons.pending_actions),
-                    title: Text(
-                      s.isManager
-                          ? '${waiting.length} post${waiting.length == 1 ? '' : 's'} awaiting your approval'
-                          : '${waiting.length} of your post${waiting.length == 1 ? '' : 's'} awaiting a manager\'s approval',
+          final post = d.schedules.where((x) => x['id'] == _postId).firstOrNull;
+          final margin = WindowSize.of(context).margin;
+          return ListDetail(
+            emptyHint: 'Select a post to preview it',
+            detail: post == null
+                ? null
+                : _postDetail(
+                    context,
+                    d,
+                    post,
+                    inPane: true,
+                    close: () => setState(() => _postId = null),
+                  ),
+            list: ListView(
+              padding: EdgeInsets.fromLTRB(margin, 8, margin, margin),
+              children: [
+                if (waiting.isNotEmpty)
+                  Card(
+                    color: Theme.of(context).colorScheme.secondaryContainer,
+                    child: ExpansionTile(
+                      initiallyExpanded: s.isManager,
+                      leading: const Icon(Icons.pending_actions),
+                      title: Text(
+                        s.isManager
+                            ? '${waiting.length} post${waiting.length == 1 ? '' : 's'} awaiting your approval'
+                            : '${waiting.length} of your post${waiting.length == 1 ? '' : 's'} awaiting a manager\'s approval',
+                      ),
+                      children: [
+                        for (final x in waiting)
+                          _item(context, s, d, x, showDate: true),
+                      ],
                     ),
-                    children: [
-                      for (final x in waiting)
-                        _item(context, s, d, x, showDate: true),
-                    ],
+                  ),
+                Card(
+                  child: TableCalendar<Rec>(
+                    firstDay: DateTime(2020),
+                    lastDay: DateTime(2035),
+                    focusedDay: _focused,
+                    selectedDayPredicate: (day) => isSameDay(day, _selected),
+                    eventLoader: eventsFor,
+                    availableCalendarFormats: const {
+                      CalendarFormat.month: 'Month',
+                    },
+                    onDaySelected: (sel, foc) => setState(() {
+                      _selected = sel;
+                      _focused = foc;
+                    }),
+                    onPageChanged: (foc) => _focused = foc,
                   ),
                 ),
-              Card(
-                child: TableCalendar<Rec>(
-                  firstDay: DateTime(2020),
-                  lastDay: DateTime(2035),
-                  focusedDay: _focused,
-                  selectedDayPredicate: (day) => isSameDay(day, _selected),
-                  eventLoader: eventsFor,
-                  availableCalendarFormats: const {
-                    CalendarFormat.month: 'Month',
-                  },
-                  onDaySelected: (sel, foc) => setState(() {
-                    _selected = sel;
-                    _focused = foc;
-                  }),
-                  onPageChanged: (foc) => _focused = foc,
+                const SizedBox(height: 16),
+                Text(
+                  'Posts on ${fmtDate(toEpoch(_selected))}',
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Posts on ${fmtDate(toEpoch(_selected))}',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              if (dayItems.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('Nothing scheduled.'),
-                ),
-              for (final x in dayItems) _item(context, s, d, x),
-            ],
+                if (dayItems.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('Nothing scheduled.'),
+                  ),
+                for (final x in dayItems) _item(context, s, d, x),
+              ],
+            ),
           );
         },
       ),
     );
   }
 
-  Future<void> _update(Rec x, Map<String, dynamic> data, String done) async {
+  Future<bool> _update(Rec x, Map<String, dynamic> data, String done) async {
     final s = AppScope.read(context);
-    if (await guard(
+    final ok = await guard(
       context,
       () => s.api('schedules').update(RecordId.integer(x['id']), data),
       success: done,
-    )) {
-      _reload();
-    }
+    );
+    if (ok) _reload();
+    return ok;
   }
 
-  Future<void> _review(Rec x, bool approve) async {
+  Future<bool> _review(Rec x, bool approve) async {
     final s = AppScope.read(context);
     final note = TextEditingController();
     final ok =
@@ -195,72 +213,213 @@ class _CalendarScreenState extends State<CalendarScreen> {
               ),
             ) ==
             true;
-    if (!ok || !mounted) return;
-    await _update(x, {
+    if (!ok || !mounted) return false;
+    return _update(x, {
       'approval': approve ? 'approved' : 'rejected',
       'reviewed_by': s.userId,
       'review_note': note.text.trim().isEmpty ? null : note.text.trim(),
     }, approve ? 'Approved. It posts at its scheduled time.' : 'Rejected');
   }
 
-  Future<void> _preview(Rec x, Rec c, Rec? a, String approval) async {
+  /// List-detail: the post opens beside the list on expanded windows, full-screen otherwise.
+  void _open(_CalData d, Rec x) {
+    if (WindowSize.of(context).twoPane) {
+      setState(() => _postId = x['id']);
+      return;
+    }
+    showDetailPage(
+      context,
+      title: 'Post preview',
+      body: (ctx) => _postDetail(
+        ctx,
+        d,
+        x,
+        inPane: false,
+        close: () => Navigator.pop(ctx),
+      ),
+    );
+  }
+
+  /// Preview of a post with every action the user may take on it.
+  Widget _postDetail(
+    BuildContext ctx,
+    _CalData d,
+    Rec x, {
+    required bool inPane,
+    required VoidCallback close,
+  }) {
     final s = AppScope.read(context);
+    final c = d.contents.where((c) => c['id'] == x['content_id']).firstOrNull;
+    final a = d.accounts
+        .where((a) => a['id'] == x['social_account_id'])
+        .firstOrNull;
+    final approval = '${x['approval'] ?? 'approved'}';
+    // Once approved, only managers may change or remove a post.
+    final canEdit =
+        s.isManager || (x['created_by'] == s.userId && approval != 'approved');
+    final open = !['publishing', 'posted'].contains(x['status']);
     final review = s.isManager && x['status'] == 'scheduled';
-    final choice = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          '${a?['platform'] ?? 'Post'} · ${a?['account_name'] ?? ''} · '
-          '${fmtDate(x['scheduled_at'])} '
-          '${TimeOfDay.fromDateTime(fromEpoch(x['scheduled_at'])).format(ctx)}',
+    final resubmit = approval == 'rejected' && x['created_by'] == s.userId;
+    final theme = Theme.of(ctx);
+
+    // A full-screen page closes after an action, since its data is a snapshot.
+    Future<void> run(Future<bool> Function() action) async {
+      if (await action() && !inPane && ctx.mounted) close();
+    }
+
+    final actions = <Widget>[
+      if (canEdit)
+        TextButton.icon(
+          icon: const Icon(Icons.delete_outline),
+          label: const Text('Delete'),
+          style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
+          onPressed: () => run(() async {
+            if (!await confirm(ctx, 'Delete this post?')) return false;
+            if (!mounted) return false;
+            final ok = await guard(
+              context,
+              () => s.api('schedules').delete(RecordId.integer(x['id'])),
+            );
+            if (ok) _reload();
+            return ok;
+          }),
         ),
-        content: SizedBox(
-          width: 560,
+      if (canEdit && x['status'] == 'scheduled')
+        TextButton.icon(
+          icon: const Icon(Icons.cancel_outlined),
+          label: const Text('Cancel post'),
+          onPressed: () =>
+              run(() => _update(x, {'status': 'cancelled'}, 'Cancelled')),
+        ),
+      if (canEdit &&
+          approval == 'approved' &&
+          ['scheduled', 'failed', 'cancelled'].contains(x['status']))
+        TextButton.icon(
+          icon: const Icon(Icons.send),
+          label: Text(x['status'] == 'failed' ? 'Retry now' : 'Publish now'),
+          onPressed: () => run(() => _publishNow(x)),
+        ),
+      if (canEdit &&
+          open &&
+          (x['status'] == 'scheduled' || approval == 'rejected'))
+        OutlinedButton.icon(
+          icon: Icon(resubmit ? Icons.replay : Icons.edit_outlined),
+          label: Text(resubmit ? 'Edit and resubmit' : 'Edit'),
+          onPressed: () => run(() => _edit(x, resubmit: resubmit)),
+        ),
+      if (review && approval == 'pending')
+        OutlinedButton.icon(
+          icon: const Icon(Icons.block),
+          label: const Text('Reject'),
+          onPressed: () => run(() => _review(x, false)),
+        ),
+      if (review && approval != 'approved')
+        FilledButton.icon(
+          icon: const Icon(Icons.check),
+          label: const Text('Approve'),
+          onPressed: () => run(() => _review(x, true)),
+        ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (inPane)
+          DetailHeader(
+            title: Text(
+              '${a?['platform'] ?? 'Post'} · ${a?['account_name'] ?? ''}',
+              overflow: TextOverflow.ellipsis,
+            ),
+            onClose: close,
+          ),
+        Expanded(
           child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ContentMedia(content: c),
-                const SizedBox(height: 12),
-                Text('Caption', style: Theme.of(ctx).textTheme.labelLarge),
+                if (!inPane)
+                  Text(
+                    '${a?['platform'] ?? 'Post'} · ${a?['account_name'] ?? ''}',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '${fmtDate(x['scheduled_at'])} '
+                      '${TimeOfDay.fromDateTime(fromEpoch(x['scheduled_at'])).format(ctx)}',
+                    ),
+                    StatusChip(_statusLabel(x, approval)),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (c == null)
+                  const Text('Content deleted')
+                else
+                  KeyedSubtree(
+                    key: ValueKey('post-media-${c['id']}'),
+                    child: ContentMedia(content: c),
+                  ),
+                const SizedBox(height: 16),
+                Text('Caption', style: theme.textTheme.labelLarge),
                 SelectableText(
                   '${x['caption'] ?? ''}'.isEmpty
                       ? '(none)'
                       : '${x['caption']}',
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Prompt: ${c['prompt']}',
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
+                if (c != null) ...[
+                  const SizedBox(height: 12),
+                  Text('Prompt', style: theme.textTheme.labelLarge),
+                  SelectableText(
+                    '${c['prompt']}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+                if (approval == 'rejected') ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Rejected${x['review_note'] != null ? ': ${x['review_note']}' : ''}',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                ],
+                if (x['error'] != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    '${x['error']}',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                ],
               ],
             ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
+        if (actions.isNotEmpty) ...[
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: actions,
+            ),
           ),
-          if (review && approval == 'pending')
-            OutlinedButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Reject'),
-            ),
-          if (review && approval != 'approved')
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Approve'),
-            ),
         ],
-      ),
+      ],
     );
-    if (choice != null && mounted) await _review(x, choice);
   }
 
+  String _statusLabel(Rec x, String approval) => approval == 'approved'
+      ? '${x['status']}'
+      : approval == 'pending'
+      ? 'awaiting approval'
+      : 'rejected';
+
   /// Edits caption and time. A rejected post goes back to the managers for approval.
-  Future<void> _edit(Rec x, {required bool resubmit}) async {
+  Future<bool> _edit(Rec x, {required bool resubmit}) async {
     final caption = TextEditingController(text: '${x['caption'] ?? ''}');
     var when = fromEpoch(x['scheduled_at']);
     final now = DateTime.now();
@@ -346,8 +505,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
         ),
       ),
     );
-    if (ok != true || !mounted) return;
-    await _update(x, {
+    if (ok != true || !mounted) return false;
+    return _update(x, {
       if (resubmit) ...{'approval': 'pending', 'status': 'scheduled'},
       'caption': caption.text.trim(),
       'scheduled_at': toEpoch(when),
@@ -366,14 +525,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
         .where((a) => a['id'] == x['social_account_id'])
         .firstOrNull;
     final approval = '${x['approval'] ?? 'approved'}';
-    // Once approved, only managers may change or remove a post.
-    final canEdit =
-        s.isManager || (x['created_by'] == s.userId && approval != 'approved');
-    final open = !['publishing', 'posted'].contains(x['status']);
     final when = fromEpoch(x['scheduled_at']);
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
-        onTap: c == null ? null : () => _preview(x, c, a, approval),
+        selected: WindowSize.of(context).twoPane && x['id'] == _postId,
+        selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
+        onTap: () => _open(d, x),
         leading: SizedBox(
           width: 56,
           height: 56,
@@ -414,76 +572,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
               ),
           ],
         ),
-        trailing: Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            StatusChip(
-              approval == 'approved'
-                  ? '${x['status']}'
-                  : approval == 'pending'
-                  ? 'awaiting approval'
-                  : 'rejected',
-            ),
-            if (s.isManager &&
-                x['status'] == 'scheduled' &&
-                approval != 'approved')
-              IconButton(
-                tooltip: 'Approve',
-                icon: const Icon(Icons.check_circle_outline),
-                onPressed: () => _review(x, true),
-              ),
-            if (s.isManager &&
-                x['status'] == 'scheduled' &&
-                approval == 'pending')
-              IconButton(
-                tooltip: 'Reject',
-                icon: const Icon(Icons.block),
-                onPressed: () => _review(x, false),
-              ),
-            if (canEdit &&
-                open &&
-                (x['status'] == 'scheduled' || approval == 'rejected'))
-              Builder(
-                builder: (context) {
-                  final resubmit =
-                      approval == 'rejected' && x['created_by'] == s.userId;
-                  return IconButton(
-                    tooltip: resubmit ? 'Edit and resubmit' : 'Edit',
-                    icon: Icon(resubmit ? Icons.replay : Icons.edit_outlined),
-                    onPressed: () => _edit(x, resubmit: resubmit),
-                  );
-                },
-              ),
-            if (canEdit &&
-                approval == 'approved' &&
-                ['scheduled', 'failed', 'cancelled'].contains(x['status']))
-              IconButton(
-                tooltip: x['status'] == 'failed' ? 'Retry now' : 'Publish now',
-                icon: const Icon(Icons.send),
-                onPressed: () => _publishNow(x),
-              ),
-            if (canEdit && x['status'] == 'scheduled')
-              IconButton(
-                tooltip: 'Cancel post',
-                icon: const Icon(Icons.cancel_outlined),
-                onPressed: () =>
-                    _update(x, {'status': 'cancelled'}, 'Cancelled'),
-              ),
-            if (canEdit)
-              IconButton(
-                tooltip: 'Delete',
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () async {
-                  if (await guard(
-                    context,
-                    () => s.api('schedules').delete(RecordId.integer(x['id'])),
-                  )) {
-                    _reload();
-                  }
-                },
-              ),
-          ],
-        ),
+        trailing: StatusChip(_statusLabel(x, approval)),
       ),
     );
   }

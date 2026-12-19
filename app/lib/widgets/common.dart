@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:trailbase/trailbase.dart';
 
 import '../state/app_state.dart';
+import 'adaptive.dart';
 
 String money(num v) => NumberFormat.currency(
   symbol: '\$',
@@ -114,28 +115,51 @@ class PageScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final size = WindowSize.of(context);
+    // Compact windows show the page title in the top app bar instead.
+    final header = size.isCompact
+        ? (actions.isEmpty
+              ? null
+              : Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: actions,
+                  ),
+                ))
+        : Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            runSpacing: 8,
+            children: [
+              Text(title, style: Theme.of(context).textTheme.headlineSmall),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: actions,
+              ),
+            ],
+          );
     return Scaffold(
       floatingActionButton: floating,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-            // Actions wrap below the title on narrow screens.
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              runSpacing: 8,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.headlineSmall),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  runSpacing: 8,
-                  children: actions,
-                ),
-              ],
+          if (header != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                size.margin,
+                size.isCompact ? 12 : 20,
+                size.margin,
+                8,
+              ),
+              child: header,
             ),
-          ),
           Expanded(child: child),
         ],
       ),

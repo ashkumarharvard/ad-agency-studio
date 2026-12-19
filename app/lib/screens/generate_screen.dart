@@ -5,6 +5,7 @@ import 'package:trailbase/trailbase.dart';
 
 import '../services/openrouter.dart';
 import '../state/app_state.dart';
+import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
 import '../widgets/customer_picker.dart';
 import '../widgets/media_view.dart';
@@ -505,7 +506,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
       title: 'Generate content',
       child: LayoutBuilder(
         builder: (context, c) {
-          if (c.maxWidth > 1000) {
+          // Supporting-pane layout: the result sits beside the form on expanded windows.
+          if (WindowSize.of(context).twoPane) {
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
