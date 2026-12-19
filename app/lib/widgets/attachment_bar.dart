@@ -85,6 +85,7 @@ class AttachmentBar extends StatelessWidget {
       order: ['-created'],
     );
     var loading = false;
+    String? error;
     final picked = await showDialog<Attachment>(
       context: context,
       barrierDismissible: false,
@@ -108,13 +109,19 @@ class AttachmentBar extends StatelessWidget {
                   );
                 }
                 Future<void> pick(Rec c) async {
-                  setDialog(() => loading = true);
+                  setDialog(() {
+                    loading = true;
+                    error = null;
+                  });
                   try {
                     final bytes = await loadContentBytes(s, c);
                     if (!ctx.mounted) return;
                     if (bytes.length > _maxBytes) {
-                      showError(ctx, 'Attach a photo of 10 MB or less.');
-                      setDialog(() => loading = false);
+                      setDialog(() {
+                        loading = false;
+                        error =
+                            'Library #${c['id']} is over 10 MB. Choose a smaller photo.';
+                      });
                       return;
                     }
                     Navigator.pop(
@@ -128,15 +135,17 @@ class AttachmentBar extends StatelessWidget {
                     );
                   } catch (e) {
                     if (!ctx.mounted) return;
-                    showError(ctx, e);
-                    setDialog(() => loading = false);
+                    setDialog(() {
+                      loading = false;
+                      error = errorText(e);
+                    });
                   }
                 }
 
                 if (loading) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                return GridView.extent(
+                final grid = GridView.extent(
                   maxCrossAxisExtent: 160,
                   mainAxisSpacing: 8,
                   crossAxisSpacing: 8,
@@ -152,6 +161,18 @@ class AttachmentBar extends StatelessWidget {
                           ),
                         ),
                       ),
+                  ],
+                );
+                if (error == null) return grid;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      error!,
+                      style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(child: grid),
                   ],
                 );
               },
