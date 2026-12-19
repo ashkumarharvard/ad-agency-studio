@@ -313,6 +313,15 @@ String? creativeBrief({Map? customer, Map? campaign}) {
   );
 }
 
+/// The `max_tokens` sent for [length], or null when the model doesn't accept a cap.
+/// Reasoning tokens count toward the cap, so reasoning models get extra headroom.
+int? maxOutputTokens(ModelCaps caps, Length length) {
+  if (caps.params.isNotEmpty && !caps.params.contains('max_tokens')) {
+    return null;
+  }
+  return length.maxTokens + (caps.params.contains('reasoning') ? 1024 : 0);
+}
+
 /// A pre-generation cost estimate in USD, or null when OpenRouter publishes no usable price.
 /// Text is an upper bound (the output cap); video is per second from the model's SKUs.
 ({double usd, bool upTo})? estimateCost(
@@ -325,11 +334,9 @@ String? creativeBrief({Map? customer, Map? campaign}) {
   switch (kind) {
     case ContentKind.text:
       final p = caps.promptPrice, c = caps.completionPrice;
-      if (p == null || c == null) return null;
-      return (
-        usd: (promptChars / 4).ceil() * p + s.length.maxTokens * c,
-        upTo: true,
-      );
+      final cap = maxOutputTokens(caps, s.length);
+      if (p == null || c == null || cap == null) return null;
+      return (usd: (promptChars / 4).ceil() * p + cap * c, upTo: true);
     case ContentKind.image:
       return recentImageCost == null
           ? null

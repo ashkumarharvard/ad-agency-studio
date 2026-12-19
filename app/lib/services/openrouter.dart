@@ -168,9 +168,7 @@ class OpenRouterService {
           {'role': 'user', 'content': prompt},
         ],
         'temperature': ?temperature,
-        // Reasoning tokens count toward max_tokens, so reasoning models get headroom and low effort.
-        if (maxTokens != null)
-          'max_tokens': reasoning ? maxTokens + 1024 : maxTokens,
+        if (maxTokens != null) 'max_tokens': maxTokens,
         if (reasoning) 'reasoning': {'effort': 'low'},
         'usage': {'include': true},
       }),

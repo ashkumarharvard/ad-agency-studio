@@ -346,7 +346,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
           prompt,
           system: context0,
           temperature: accepts('temperature') ? settings['temperature'] : null,
-          maxTokens: accepts('max_tokens') ? settings['max_tokens'] : null,
+          maxTokens: maxOutputTokens(caps, _settings.length),
           reasoning: caps.params.contains('reasoning'),
         ),
         ContentKind.image => await or.generateImage(
@@ -568,7 +568,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
     final text = switch ((e, _kind)) {
       (null, ContentKind.image) =>
         'Estimated cost appears after the first image with this model.',
-      (null, _) => 'No price published for this model; the cost is shown after generating.',
+      (null, _) =>
+        'No estimate for this model; the cost is shown after generating.',
       ((usd: final usd, upTo: true)?, _) =>
         'Estimated cost: up to ${money(usd)} (capped by the length setting)',
       ((usd: final usd, upTo: false)?, ContentKind.image) =>
