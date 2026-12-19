@@ -57,6 +57,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         p, e = self._record()
         parts = p.split("/")
+        f = e.get("form", {})
+        if p.startswith("/stripe/"):
+            if not e["auth"].startswith("Bearer sk_test_"):
+                return self._send(401, {"error": {"message": "Invalid API Key provided"}})
+            if p == "/stripe/v1/checkout/sessions":
+                return self._send(200, {"id": "cs_test_new", "url": "https://checkout.stripe.test/cs_test_new"})
+            if p == "/stripe/v1/billing_portal/sessions":
+                return self._send(200, {"id": "bps_1", "url": "https://billing.stripe.test/p/session"})
+            if p.startswith("/stripe/v1/subscriptions/"):
+                cancel = f.get("cancel_at_period_end") == "true"
+                return self._send(200, {"id": parts[-1], "status": "active", "cancel_at_period_end": cancel,
+                                        "items": {"data": [{"current_period_end": 1893456000}]}})
         if p.startswith("/graph/") and p.endswith("/feed"):
             return self._send(200, {"id": f"{parts[2]}_feed1"})
         if p.startswith("/graph/") and p.endswith("/photos"):

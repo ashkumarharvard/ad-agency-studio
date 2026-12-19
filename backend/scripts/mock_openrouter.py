@@ -5,6 +5,7 @@ Run the app with --dart-define=OPENROUTER_BASE=http://127.0.0.1:4010/api/v1
 """
 import base64
 import json
+from urllib.parse import parse_qs, urlparse
 import struct
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -74,7 +75,16 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         if p == "/api/v1/key":
-            return self._send(200, {"data": {"label": "mock", "usage": 1.25, "limit": 10, "limit_remaining": 8.75}})
+            return self._send(200, {"data": {"label": "mock", "usage": 1.25, "usage_monthly": 0.75,
+                                             "limit": 10, "limit_remaining": 8.75}})
+        if p == "/api/v1/generation":
+            gid = parse_qs(urlparse(self.path).query).get("id", [""])[0]
+            if not gid.startswith("gen-"):
+                return self._send(404, {"error": {"message": "generation not found"}})
+            # The billed total differs slightly from the reported cost, as it can on OpenRouter.
+            return self._send(200, {"data": {"id": gid, "total_cost": 0.000125, "usage": 0.000125,
+                                             "native_tokens_prompt": 44, "native_tokens_completion": 130,
+                                             "is_byok": False, "cancelled": False}})
         if p == "/api/v1/credits":
             return self._send(200, {"data": {"total_credits": 25.0, "total_usage": 3.4}})
         if p.startswith("/api/v1/videos/") and p.endswith("/content"):

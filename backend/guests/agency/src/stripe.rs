@@ -1,10 +1,11 @@
-//! Stripe webhook: confirms monthly agency fees automatically.
+//! Agency subscriptions on Stripe: Checkout, Customer Portal, cancel/resume and the webhook.
 use serde_json::{Value as Json, json};
 use trailbase_wasm::db::{Transaction, TxError, Value};
 use trailbase_wasm::http::{HttpError, Json as JsonResp, Request, StatusCode};
 
-use crate::net::hmac_verify;
-use crate::util::{R, exec, http_err, i, int, internal, now, rows, settings, txt};
+use crate::net::{self, hmac_verify};
+use crate::util::{R, Settings, auth_json, exec, http_err, i, int, internal, now, require_manager, rows, settings, txt};
+use trailbase_wasm::http::Method;
 
 const TOLERANCE_SECS: i64 = 300;
 const MAX_EVENT_BYTES: u64 = 1024 * 1024;
@@ -73,58 +74,106 @@ async fn handle(ev: &Json) -> R<()> {
       if status != "paid" && status != "no_payment_required" {
         return Ok(());
       }
-      // Set by the app's "Pay by card" button: agency-<id>-<yyyy-mm>.
-      let reference = str_of("client_reference_id");
-      let Some((agency_id, period)) = parse_reference(&reference) else {
-        log::warn!("checkout without agency reference: {reference}");
+      // Only Checkout Sessions created by `checkout` carry the agency id in their metadata.
+      let Some(agency_id) = obj["metadata"]["agency_id"].as_str().and_then(|v| v.parse::<i64>().ok()) else {
+        log::warn!("checkout {} without agency metadata ignored", str_of("id"));
         return Ok(());
       };
+      exec(
+        "UPDATE agencies SET stripe_customer_id = COALESCE(NULLIF(?, ''), stripe_customer_id), \
+         stripe_subscription_id = COALESCE(NULLIF(?, ''), stripe_subscription_id), \
+         cancel_at_period_end = 0 WHERE id = ?",
+        vec![txt(str_of("customer")), txt(str_of("subscription")), int(agency_id)],
+      )
+      .await?;
       let amount = obj["amount_total"].as_f64().unwrap_or(0.0) / 100.0;
-      mark_paid(agency_id, &period, amount, &str_of("id")).await?;
-      let customer = str_of("customer");
-      if !customer.is_empty() {
-        exec(
-          "UPDATE agencies SET stripe_customer_id = ? WHERE id = ?",
-          vec![txt(customer), int(agency_id)],
-        )
-        .await?;
-      }
+      mark_paid(agency_id, &this_month().await?, amount, &str_of("id"), None).await?;
     }
     "invoice.paid" => {
-      if subscription_of(obj).is_empty() {
+      let sub = subscription_of(obj).to_string();
+      if sub.is_empty() {
         return Ok(());
       }
       // The first invoice of a subscription is covered by checkout.session.completed.
       if str_of("billing_reason") == "subscription_create" {
         return Ok(());
       }
-      let Some(agency_id) = agency_for_customer(&str_of("customer")).await? else {
+      let Some(agency_id) = agency_for(&sub, &str_of("customer")).await? else {
         return Ok(());
       };
-      let period = rows("SELECT strftime('%Y-%m', 'now')", vec![]).await?;
-      let period = crate::util::s(period.first().and_then(|r| r.first()));
       let amount = obj["amount_paid"].as_f64().unwrap_or(0.0) / 100.0;
-      mark_paid(agency_id, &period, amount, &str_of("id")).await?;
+      let period_end = obj["lines"]["data"][0]["period"]["end"].as_i64();
+      mark_paid(agency_id, &this_month().await?, amount, &str_of("id"), period_end).await?;
     }
     "invoice.payment_failed" => {
-      if subscription_of(obj).is_empty() {
+      let sub = subscription_of(obj).to_string();
+      if sub.is_empty() {
         return Ok(());
       }
-      exec(
-        "UPDATE agencies SET subscription_status = 'past_due' WHERE stripe_customer_id = ?",
-        vec![txt(str_of("customer"))],
-      )
-      .await?;
+      if let Some(agency_id) = agency_for(&sub, &str_of("customer")).await? {
+        exec(
+          "UPDATE agencies SET subscription_status = 'past_due' WHERE id = ?",
+          vec![int(agency_id)],
+        )
+        .await?;
+      }
+    }
+    "customer.subscription.created" | "customer.subscription.updated" => {
+      let Some(agency_id) = agency_for(&str_of("id"), &str_of("customer")).await? else {
+        return Ok(());
+      };
+      sync_subscription(agency_id, obj).await?;
     }
     "customer.subscription.deleted" => {
-      exec(
-        "UPDATE agencies SET subscription_status = 'cancelled' WHERE stripe_customer_id = ?",
-        vec![txt(str_of("customer"))],
-      )
-      .await?;
+      if let Some(agency_id) = agency_for(&str_of("id"), &str_of("customer")).await? {
+        exec(
+          "UPDATE agencies SET subscription_status = 'cancelled', cancel_at_period_end = 0 WHERE id = ?",
+          vec![int(agency_id)],
+        )
+        .await?;
+      }
     }
     _ => {}
   }
+  Ok(())
+}
+
+async fn this_month() -> R<String> {
+  let r = rows("SELECT strftime('%Y-%m', 'now')", vec![]).await?;
+  Ok(crate::util::s(r.first().and_then(|r| r.first())))
+}
+
+/// End of the current billing period (top-level before Stripe API 2025-03, per item after).
+fn period_end(sub: &Json) -> Option<i64> {
+  sub["current_period_end"]
+    .as_i64()
+    .or(sub["items"]["data"][0]["current_period_end"].as_i64())
+}
+
+/// Copies a Stripe subscription's state onto its agency.
+async fn sync_subscription(agency_id: i64, sub: &Json) -> R<()> {
+  let status = match sub["status"].as_str().unwrap_or_default() {
+    "active" | "trialing" => "active",
+    "past_due" | "unpaid" | "incomplete" => "past_due",
+    "canceled" | "incomplete_expired" => "cancelled",
+    _ => return Ok(()),
+  };
+  // Stripe may express a scheduled cancellation either way.
+  let cancelling = sub["cancel_at_period_end"].as_bool().unwrap_or(false) || sub["cancel_at"].as_i64().is_some();
+  exec(
+    "UPDATE agencies SET subscription_status = ?, cancel_at_period_end = ?, \
+     stripe_subscription_id = COALESCE(NULLIF(?, ''), stripe_subscription_id), \
+     paid_until = CASE WHEN ?4 IS NOT NULL AND ?1 = 'active' THEN MAX(COALESCE(paid_until, 0), ?4) ELSE paid_until END \
+     WHERE id = ?5",
+    vec![
+      txt(status),
+      int(cancelling as i64),
+      txt(sub["id"].as_str().unwrap_or_default()),
+      period_end(sub).map_or(Value::Null, int),
+      int(agency_id),
+    ],
+  )
+  .await?;
   Ok(())
 }
 
@@ -136,19 +185,14 @@ fn subscription_of(invoice: &Json) -> &str {
     .unwrap_or_default()
 }
 
-fn parse_reference(r: &str) -> Option<(i64, String)> {
-  let rest = r.strip_prefix("agency-")?;
-  let (id, period) = rest.split_once('-')?;
-  Some((id.parse().ok()?, period.to_string()))
-}
-
-async fn agency_for_customer(customer: &str) -> R<Option<i64>> {
-  if customer.is_empty() {
+async fn agency_for(subscription: &str, customer: &str) -> R<Option<i64>> {
+  if subscription.is_empty() && customer.is_empty() {
     return Ok(None);
   }
   let r = rows(
-    "SELECT id FROM agencies WHERE stripe_customer_id = ?",
-    vec![txt(customer)],
+    "SELECT id FROM agencies WHERE (?1 != '' AND stripe_subscription_id = ?1) \
+     OR (?2 != '' AND stripe_customer_id = ?2) ORDER BY stripe_subscription_id = ?1 DESC LIMIT 1",
+    vec![txt(subscription), txt(customer)],
   )
   .await?;
   Ok(r.first().map(|r| i(r.first())))
@@ -156,7 +200,7 @@ async fn agency_for_customer(customer: &str) -> R<Option<i64>> {
 
 /// Marks the pending payment (or records a new one) paid and extends the subscription.
 /// Idempotent per Stripe object id, since Stripe may deliver an event more than once.
-async fn mark_paid(agency_id: i64, period: &str, amount: f64, stripe_id: &str) -> R<()> {
+async fn mark_paid(agency_id: i64, period: &str, amount: f64, stripe_id: &str, until: Option<i64>) -> R<()> {
   // One transaction, so concurrent or retried deliveries credit exactly once.
   let err = |e: TxError| format!("{e:?}");
   let mut tx = Transaction::begin().map_err(err)?;
@@ -191,12 +235,151 @@ async fn mark_paid(agency_id: i64, period: &str, amount: f64, stripe_id: &str) -
     .map_err(err)?;
   }
   tx.execute(
-    "UPDATE agencies SET subscription_status = 'active', \
-     paid_until = MAX(COALESCE(paid_until, 0), unixepoch()) + 30 * 86400 WHERE id = ?",
-    &[int(agency_id)],
+    "UPDATE agencies SET subscription_status = 'active', paid_until = CASE WHEN ?2 IS NOT NULL \
+     THEN MAX(COALESCE(paid_until, 0), ?2) ELSE MAX(COALESCE(paid_until, 0), unixepoch()) + 30 * 86400 END \
+     WHERE id = ?1",
+    &[int(agency_id), until.map_or(Value::Null, int)],
   )
   .map_err(err)?;
   tx.commit().map_err(err)
+}
+
+struct Agency {
+  name: String,
+  customer: String,
+  subscription: String,
+  status: String,
+  price: String,
+}
+
+async fn agency(agency_id: i64, st: &Settings) -> Result<Agency, HttpError> {
+  let r = rows(
+    "SELECT name, COALESCE(stripe_customer_id, ''), COALESCE(stripe_subscription_id, ''), \
+     subscription_status, COALESCE(NULLIF(stripe_price_id, ''), ?) FROM agencies WHERE id = ?",
+    vec![txt(st.stripe_price_id.clone()), int(agency_id)],
+  )
+  .await
+  .map_err(internal)?;
+  let r = r.into_iter().next().ok_or_else(|| HttpError::status(StatusCode::NOT_FOUND))?;
+  let g = |n: usize| crate::util::s(r.get(n));
+  Ok(Agency { name: g(0), customer: g(1), subscription: g(2), status: g(3), price: g(4) })
+}
+
+async fn stripe_call(st: &Settings, method: Method, path: &str, pairs: &[(&str, String)]) -> Result<Json, HttpError> {
+  if st.stripe_secret_key.is_empty() {
+    return Err(http_err(
+      StatusCode::SERVICE_UNAVAILABLE,
+      "Card payments are not set up yet. Ask the platform admin to add the Stripe secret key.",
+    ));
+  }
+  let base = if st.stripe_api.is_empty() { "https://api.stripe.com" } else { &st.stripe_api };
+  let body = url::form_urlencoded::Serializer::new(String::new())
+    .extend_pairs(pairs.iter().map(|(k, v)| (*k, v.as_str())))
+    .finish();
+  let headers = [
+    ("authorization", format!("Bearer {}", st.stripe_secret_key)),
+    ("content-type", "application/x-www-form-urlencoded".to_string()),
+  ];
+  net::send(method, &format!("{base}{path}"), &headers, body.into_bytes())
+    .await
+    .and_then(|r| r.json())
+    .map_err(|e| http_err(StatusCode::BAD_GATEWAY, format!("Stripe: {e}")))
+}
+
+/// Where Stripe sends the manager back to: the app's own URL if given, else the public URL.
+fn return_url(body: &Json, st: &Settings) -> Result<String, HttpError> {
+  let url = body["return_url"].as_str().unwrap_or(&st.public_url).to_string();
+  match url::Url::parse(&url) {
+    Ok(u) if u.scheme() == "https" || u.scheme() == "http" => Ok(url),
+    _ => Err(http_err(StatusCode::BAD_REQUEST, "return_url must be an http(s) URL")),
+  }
+}
+
+fn agency_id(body: &Json) -> Result<i64, HttpError> {
+  body["agency_id"]
+    .as_i64()
+    .ok_or_else(|| http_err(StatusCode::BAD_REQUEST, "agency_id is required"))
+}
+
+/// POST /api/agency/stripe/checkout {"agency_id", "return_url"} -> {"url"}: starts a subscription.
+pub async fn checkout(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
+  let (uid, body) = auth_json(&mut req).await?;
+  let agency_id = agency_id(&body)?;
+  require_manager(&uid, agency_id).await?;
+  let st = settings().await.map_err(internal)?;
+  let a = agency(agency_id, &st).await?;
+  if !a.subscription.is_empty() && (a.status == "active" || a.status == "past_due") {
+    return Err(http_err(
+      StatusCode::CONFLICT,
+      "This agency already has a subscription. Use Manage billing to change or cancel it.",
+    ));
+  }
+  if a.price.is_empty() {
+    return Err(http_err(
+      StatusCode::SERVICE_UNAVAILABLE,
+      "No subscription price is set. Ask the platform admin to add a Stripe price ID.",
+    ));
+  }
+  let back = return_url(&body, &st)?;
+  let id = agency_id.to_string();
+  let mut pairs = vec![
+    ("mode", "subscription".to_string()),
+    ("line_items[0][price]", a.price),
+    ("line_items[0][quantity]", "1".into()),
+    ("client_reference_id", format!("agency-{id}")),
+    ("metadata[agency_id]", id.clone()),
+    ("subscription_data[metadata][agency_id]", id.clone()),
+    ("subscription_data[description]", format!("Ad Agency Studio: {}", a.name)),
+    ("success_url", back.clone()),
+    ("cancel_url", back),
+  ];
+  if a.customer.is_empty() {
+    let email = rows("SELECT email FROM _user WHERE id = ?", vec![Value::Blob(uid)])
+      .await
+      .map_err(internal)?;
+    pairs.push(("customer_email", crate::util::s(email.first().and_then(|r| r.first()))));
+  } else {
+    pairs.push(("customer", a.customer));
+  }
+  let v = stripe_call(&st, Method::POST, "/v1/checkout/sessions", &pairs).await?;
+  Ok(JsonResp(json!({ "url": v["url"] })))
+}
+
+/// POST /api/agency/stripe/portal {"agency_id", "return_url"} -> {"url"}: card, invoices, cancel.
+pub async fn portal(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
+  let (uid, body) = auth_json(&mut req).await?;
+  let agency_id = agency_id(&body)?;
+  require_manager(&uid, agency_id).await?;
+  let st = settings().await.map_err(internal)?;
+  let a = agency(agency_id, &st).await?;
+  if a.customer.is_empty() {
+    return Err(http_err(StatusCode::CONFLICT, "Subscribe first; there is no Stripe billing account yet."));
+  }
+  let pairs = [("customer", a.customer), ("return_url", return_url(&body, &st)?)];
+  let v = stripe_call(&st, Method::POST, "/v1/billing_portal/sessions", &pairs).await?;
+  Ok(JsonResp(json!({ "url": v["url"] })))
+}
+
+/// POST /api/agency/stripe/cancel {"agency_id", "resume": false}: cancels at the end of the paid
+/// period (or undoes that). The agency keeps access until then.
+pub async fn cancel(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
+  let (uid, body) = auth_json(&mut req).await?;
+  let agency_id = agency_id(&body)?;
+  require_manager(&uid, agency_id).await?;
+  let st = settings().await.map_err(internal)?;
+  let a = agency(agency_id, &st).await?;
+  if a.subscription.is_empty() || a.status == "cancelled" {
+    return Err(http_err(StatusCode::CONFLICT, "This agency has no active subscription."));
+  }
+  let resume = body["resume"].as_bool().unwrap_or(false);
+  let path = format!("/v1/subscriptions/{}", a.subscription);
+  let pairs = [("cancel_at_period_end", (!resume).to_string())];
+  let sub = stripe_call(&st, Method::POST, &path, &pairs).await?;
+  sync_subscription(agency_id, &sub).await.map_err(internal)?;
+  Ok(JsonResp(json!({
+    "cancel_at_period_end": sub["cancel_at_period_end"],
+    "period_end": period_end(&sub),
+  })))
 }
 
 /// Flags subscriptions unpaid for more than three days past their paid period.
@@ -230,8 +413,9 @@ mod tests {
   }
 
   #[test]
-  fn reference() {
-    assert_eq!(parse_reference("agency-12-2026-12"), Some((12, "2026-12".into())));
-    assert_eq!(parse_reference("other"), None);
+  fn subscription_period_end() {
+    assert_eq!(period_end(&json!({"current_period_end": 5})), Some(5));
+    assert_eq!(period_end(&json!({"items": {"data": [{"current_period_end": 7}]}})), Some(7));
+    assert_eq!(period_end(&json!({})), None);
   }
 }

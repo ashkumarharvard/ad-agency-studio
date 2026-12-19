@@ -25,7 +25,7 @@ record_apis: [
     acl_authenticated: [CREATE, READ, UPDATE, DELETE]
     create_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
     read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.id)"
-    update_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR (EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.id AND role = 'manager') AND _REQ_.subscription_status IS NULL AND _REQ_.paid_until IS NULL AND _REQ_.monthly_fee IS NULL AND _REQ_.stripe_customer_id IS NULL)"
+    update_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR (EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.id AND role = 'manager') AND _REQ_.subscription_status IS NULL AND _REQ_.paid_until IS NULL AND _REQ_.monthly_fee IS NULL AND _REQ_.stripe_customer_id IS NULL AND _REQ_.stripe_subscription_id IS NULL AND _REQ_.cancel_at_period_end IS NULL AND _REQ_.stripe_price_id IS NULL)"
     delete_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
   },
   {
@@ -49,9 +49,15 @@ record_apis: [
     name: "customers"
     table_name: "customers"
     acl_authenticated: [CREATE, UPDATE, DELETE]
-    create_access_rule: "_REQ_.created_by = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id AND role = 'manager')"
-    update_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id)"
+    create_access_rule: "_REQ_.created_by = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id AND role = 'manager') AND _REQ_.openrouter_usage_month IS NULL AND _REQ_.openrouter_usage_total IS NULL AND _REQ_.openrouter_limit IS NULL AND _REQ_.openrouter_limit_remaining IS NULL AND _REQ_.openrouter_checked_at IS NULL AND _REQ_.openrouter_check_error IS NULL"
+    update_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id) AND _REQ_.openrouter_usage_month IS NULL AND _REQ_.openrouter_usage_total IS NULL AND _REQ_.openrouter_limit IS NULL AND _REQ_.openrouter_limit_remaining IS NULL AND _REQ_.openrouter_checked_at IS NULL AND _REQ_.openrouter_check_error IS NULL"
     delete_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
+  },
+  {
+    name: "customer_keys_view"
+    table_name: "customer_keys_view"
+    acl_authenticated: [READ]
+    read_access_rule: "EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id)"
   },
   {
     name: "customers_view"
@@ -86,18 +92,18 @@ record_apis: [
     name: "contents"
     table_name: "contents"
     acl_authenticated: [CREATE, READ, UPDATE, DELETE]
-    create_access_rule: "_REQ_.user = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id) AND (_REQ_.campaign_id IS NULL OR EXISTS(SELECT 1 FROM campaigns c WHERE c.id = _REQ_.campaign_id AND c.agency_id = _REQ_.agency_id AND (EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = c.agency_id AND role = 'manager') OR EXISTS(SELECT 1 FROM campaign_artists ca WHERE ca.campaign_id = c.id AND ca.user = _USER_.id)))) AND ((_REQ_.campaign_id IS NOT NULL AND _REQ_.customer_id IS NULL) OR EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _REQ_.agency_id))"
+    create_access_rule: "_REQ_.user = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id) AND (_REQ_.campaign_id IS NULL OR EXISTS(SELECT 1 FROM campaigns c WHERE c.id = _REQ_.campaign_id AND c.agency_id = _REQ_.agency_id AND (EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = c.agency_id AND role = 'manager') OR EXISTS(SELECT 1 FROM campaign_artists ca WHERE ca.campaign_id = c.id AND ca.user = _USER_.id)))) AND ((_REQ_.campaign_id IS NOT NULL AND _REQ_.customer_id IS NULL) OR EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _REQ_.agency_id)) AND (_REQ_.usage_id IS NULL OR EXISTS(SELECT 1 FROM usage_records u WHERE u.id = _REQ_.usage_id AND u.user = _USER_.id AND u.agency_id = _REQ_.agency_id AND u.status = 'succeeded' AND u.content_id IS NULL))"
     read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id)"
-    update_access_rule: "(_ROW_.user = _USER_.id OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')) AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id) AND (_REQ_.user IS NULL OR _REQ_.user = _ROW_.user) AND (_REQ_.customer_id IS NULL OR _REQ_.customer_id IS _ROW_.customer_id OR EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _ROW_.agency_id) AND NOT EXISTS(SELECT 1 FROM schedules sc JOIN social_accounts sa ON sa.id = sc.social_account_id WHERE sc.content_id = _ROW_.id AND sc.status IN ('scheduled', 'publishing', 'failed') AND sa.customer_id IS NOT _REQ_.customer_id)) AND (_REQ_.campaign_id IS NULL OR _REQ_.campaign_id IS _ROW_.campaign_id OR EXISTS(SELECT 1 FROM campaigns c WHERE c.id = _REQ_.campaign_id AND c.agency_id = _ROW_.agency_id AND NOT EXISTS(SELECT 1 FROM schedules sc JOIN social_accounts sa ON sa.id = sc.social_account_id WHERE sc.content_id = _ROW_.id AND sc.status IN ('scheduled', 'publishing', 'failed') AND sa.customer_id IS NOT c.customer_id)))"
+    update_access_rule: "(_ROW_.user = _USER_.id OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')) AND (_REQ_.agency_id IS NULL OR _REQ_.agency_id = _ROW_.agency_id) AND (_REQ_.user IS NULL OR _REQ_.user = _ROW_.user) AND _REQ_.usage_id IS NULL AND (_REQ_.customer_id IS NULL OR _REQ_.customer_id IS _ROW_.customer_id OR EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _ROW_.agency_id) AND NOT EXISTS(SELECT 1 FROM schedules sc JOIN social_accounts sa ON sa.id = sc.social_account_id WHERE sc.content_id = _ROW_.id AND sc.status IN ('scheduled', 'publishing', 'failed') AND sa.customer_id IS NOT _REQ_.customer_id)) AND (_REQ_.campaign_id IS NULL OR _REQ_.campaign_id IS _ROW_.campaign_id OR EXISTS(SELECT 1 FROM campaigns c WHERE c.id = _REQ_.campaign_id AND c.agency_id = _ROW_.agency_id AND NOT EXISTS(SELECT 1 FROM schedules sc JOIN social_accounts sa ON sa.id = sc.social_account_id WHERE sc.content_id = _ROW_.id AND sc.status IN ('scheduled', 'publishing', 'failed') AND sa.customer_id IS NOT c.customer_id)))"
     delete_access_rule: "_ROW_.user = _USER_.id OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager')"
   },
   {
     name: "usage_records"
     table_name: "usage_records"
     acl_authenticated: [CREATE, READ, UPDATE]
-    create_access_rule: "_REQ_.user = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id)"
+    create_access_rule: "_REQ_.user = _USER_.id AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id) AND _REQ_.status = 'started' AND EXISTS(SELECT 1 FROM customers cu WHERE cu.id = _REQ_.customer_id AND cu.agency_id = _REQ_.agency_id) AND (_REQ_.campaign_id IS NULL OR EXISTS(SELECT 1 FROM campaigns c WHERE c.id = _REQ_.campaign_id AND c.agency_id = _REQ_.agency_id AND c.customer_id = _REQ_.customer_id)) AND COALESCE(_REQ_.prompt_tokens, 0) = 0 AND COALESCE(_REQ_.completion_tokens, 0) = 0 AND COALESCE(_REQ_.total_tokens, 0) = 0 AND COALESCE(_REQ_.cost, 0) = 0 AND _REQ_.generation_id IS NULL AND _REQ_.job_id IS NULL AND _REQ_.error IS NULL AND _REQ_.created IS NULL AND _REQ_.content_id IS NULL AND _REQ_.billed_cost IS NULL AND _REQ_.verified_at IS NULL AND _REQ_.check_attempts IS NULL AND _REQ_.updated IS NULL"
     read_access_rule: "_ROW_.user = _USER_.id OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') OR EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
-    update_access_rule: "_ROW_.user = _USER_.id AND _REQ_.agency_id IS NULL AND _REQ_.campaign_id IS NULL AND _REQ_.user IS NULL AND _REQ_.user_email IS NULL AND _REQ_.kind IS NULL AND _REQ_.model IS NULL AND _REQ_.prompt_tokens IS NULL AND _REQ_.completion_tokens IS NULL AND _REQ_.total_tokens IS NULL AND _REQ_.cost IS NULL AND _REQ_.generation_id IS NULL AND _REQ_.created IS NULL AND EXISTS(SELECT 1 FROM contents c WHERE c.id = _REQ_.content_id AND c.agency_id = _ROW_.agency_id)"
+    update_access_rule: "_ROW_.user = _USER_.id AND _REQ_.agency_id IS NULL AND _REQ_.customer_id IS NULL AND _REQ_.campaign_id IS NULL AND _REQ_.user IS NULL AND _REQ_.user_email IS NULL AND _REQ_.kind IS NULL AND _REQ_.model IS NULL AND _REQ_.prompt IS NULL AND _REQ_.request IS NULL AND _REQ_.created IS NULL AND _REQ_.content_id IS NULL AND _REQ_.billed_cost IS NULL AND _REQ_.verified_at IS NULL AND _REQ_.check_attempts IS NULL AND _REQ_.updated IS NULL AND (_ROW_.status = 'started' AND (_REQ_.status IS NULL OR _REQ_.status IN ('started', 'succeeded', 'failed')) OR _REQ_.status IS NULL AND _REQ_.prompt_tokens IS NULL AND _REQ_.completion_tokens IS NULL AND _REQ_.total_tokens IS NULL AND _REQ_.cost IS NULL AND _REQ_.generation_id IS NULL AND _REQ_.job_id IS NULL AND _REQ_.error IS NULL)"
   },
   {
     name: "social_accounts"

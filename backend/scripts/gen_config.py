@@ -16,8 +16,27 @@ def manager(agency):
             " AND role = 'manager')")
 
 
-USAGE_LOCKED = ["agency_id", "campaign_id", "user", "user_email", "kind", "model", "prompt_tokens",
-                "completion_tokens", "total_tokens", "cost", "generation_id", "created"]
+# Usage rows are an outbox: created 'started' before OpenRouter is called, completed once by the
+# author, then frozen. Billing checks and content links are written only by the server.
+USAGE_IDENTITY = ["agency_id", "customer_id", "campaign_id", "user", "user_email", "kind", "model",
+                  "prompt", "request", "created"]
+USAGE_RESULT = ["status", "prompt_tokens", "completion_tokens", "total_tokens", "cost", "generation_id",
+                "job_id", "error"]
+USAGE_SERVER = ["content_id", "billed_cost", "verified_at", "check_attempts", "updated"]
+AGENCY_SERVER = ["subscription_status", "paid_until", "monthly_fee", "stripe_customer_id",
+                 "stripe_subscription_id", "cancel_at_period_end", "stripe_price_id"]
+
+
+CUSTOMER_SERVER = ["openrouter_usage_month", "openrouter_usage_total", "openrouter_limit",
+                   "openrouter_limit_remaining", "openrouter_checked_at", "openrouter_check_error"]
+
+
+def all_null(cols, side="_REQ_"):
+    return " AND ".join(f"{side}.{c} IS NULL" for c in cols)
+
+
+def zero(cols):
+    return " AND ".join(f"COALESCE(_REQ_.{c}, 0) = 0" for c in cols)
 
 
 def customer_of(customer, agency):
@@ -33,9 +52,7 @@ APIS = [
     dict(name="agencies", table="agencies", acl=["CREATE", "READ", "UPDATE", "DELETE"],
          create=ADMIN,
          read=f"{ADMIN} OR {member('_ROW_.id')}",
-         update=(f"{ADMIN} OR ({manager('_ROW_.id')} AND _REQ_.subscription_status IS NULL"
-                 " AND _REQ_.paid_until IS NULL AND _REQ_.monthly_fee IS NULL"
-                 " AND _REQ_.stripe_customer_id IS NULL)"),
+         update=f"{ADMIN} OR ({manager('_ROW_.id')} AND {all_null(AGENCY_SERVER)})",
          delete=ADMIN),
     dict(name="invites", table="invites", acl=["CREATE", "READ", "DELETE"],
          create=(f"_REQ_.invited_by = _USER_.id AND (({ADMIN} AND _REQ_.role = 'manager')"
@@ -52,9 +69,12 @@ APIS = [
          delete=f"{ADMIN} OR ({manager('_ROW_.agency_id')} AND _ROW_.role = 'artist')"),
     # Write-only: Meta/TikTok app secrets are never returned to the app; it reads customers_view.
     dict(name="customers", table="customers", acl=["CREATE", "UPDATE", "DELETE"],
-         create=f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')}",
-         update=f"{manager('_ROW_.agency_id')} AND {same_agency()}",
+         create=f"_REQ_.created_by = _USER_.id AND {manager('_REQ_.agency_id')} AND {all_null(CUSTOMER_SERVER)}",
+         update=f"{manager('_ROW_.agency_id')} AND {same_agency()} AND {all_null(CUSTOMER_SERVER)}",
          delete=manager("_ROW_.agency_id")),
+    # Members need the customer's OpenRouter key to generate (the app calls OpenRouter directly).
+    dict(name="customer_keys_view", table="customer_keys_view", acl=["READ"],
+         read=member("_ROW_.agency_id")),
     dict(name="customers_view", table="customers_view", acl=["READ"],
          read=f"{ADMIN} OR {member('_ROW_.agency_id')}"),
     dict(name="customer_contacts_view", table="customer_contacts_view", acl=["READ"],
@@ -88,10 +108,14 @@ APIS = [
                  " AND ca.user = _USER_.id))))"
                  # Every item belongs to a customer, directly or through its campaign.
                  f" AND ((_REQ_.campaign_id IS NOT NULL AND _REQ_.customer_id IS NULL)"
-                 f" OR {customer_of('_REQ_.customer_id', '_REQ_.agency_id')})"),
+                 f" OR {customer_of('_REQ_.customer_id', '_REQ_.agency_id')})"
+                 # Saving a generation links its own unlinked usage row (see _contents__link_usage).
+                 " AND (_REQ_.usage_id IS NULL OR EXISTS(SELECT 1 FROM usage_records u"
+                 " WHERE u.id = _REQ_.usage_id AND u.user = _USER_.id AND u.agency_id = _REQ_.agency_id"
+                 " AND u.status = 'succeeded' AND u.content_id IS NULL))"),
          read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
          update=(f"(_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}) AND {same_agency()}"
-                 " AND (_REQ_.user IS NULL OR _REQ_.user = _ROW_.user)"
+                 " AND (_REQ_.user IS NULL OR _REQ_.user = _ROW_.user) AND _REQ_.usage_id IS NULL"
                  " AND (_REQ_.customer_id IS NULL OR _REQ_.customer_id IS _ROW_.customer_id"
                  f" OR {customer_of('_REQ_.customer_id', '_ROW_.agency_id')}"
                  # Queued posts must stay on the new customer's accounts.
@@ -106,13 +130,19 @@ APIS = [
                  " AND sa.customer_id IS NOT c.customer_id)))"),
          delete=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}"),
     dict(name="usage_records", table="usage_records", acl=["CREATE", "READ", "UPDATE"],
-         create=f"_REQ_.user = _USER_.id AND {member('_REQ_.agency_id')}",
+         create=(f"_REQ_.user = _USER_.id AND {member('_REQ_.agency_id')} AND _REQ_.status = 'started'"
+                 f" AND {customer_of('_REQ_.customer_id', '_REQ_.agency_id')}"
+                 " AND (_REQ_.campaign_id IS NULL OR EXISTS(SELECT 1 FROM campaigns c"
+                 " WHERE c.id = _REQ_.campaign_id AND c.agency_id = _REQ_.agency_id"
+                 " AND c.customer_id = _REQ_.customer_id))"
+                 f" AND {zero(['prompt_tokens', 'completion_tokens', 'total_tokens', 'cost'])}"
+                 f" AND {all_null(['generation_id', 'job_id', 'error', 'created'] + USAGE_SERVER)}"),
          read=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')} OR {ADMIN}",
-         # Only lets the author link the record to content saved after generation.
-         update=("_ROW_.user = _USER_.id AND " + " AND ".join(
-             f"_REQ_.{c} IS NULL" for c in USAGE_LOCKED)
-             + " AND EXISTS(SELECT 1 FROM contents c WHERE c.id = _REQ_.content_id"
-             " AND c.agency_id = _ROW_.agency_id)")),
+         # The author completes a started row once (result, cost, job id); afterwards only dismisses it.
+         update=(f"_ROW_.user = _USER_.id AND {all_null(USAGE_IDENTITY + USAGE_SERVER)}"
+                 " AND (_ROW_.status = 'started' AND (_REQ_.status IS NULL"
+                 " OR _REQ_.status IN ('started', 'succeeded', 'failed'))"
+                 f" OR {all_null(USAGE_RESULT)})")),
     # Write-only: tokens are never returned to the app; it reads social_accounts_view.
     dict(name="social_accounts", table="social_accounts",
          acl=["CREATE", "UPDATE", "DELETE"],

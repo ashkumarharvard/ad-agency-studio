@@ -3,6 +3,7 @@
 //! Build with `make` and copy `agency.wasm` into `<traildepot>/wasm/`. See README.md.
 #![forbid(unsafe_code)]
 
+mod generation;
 mod net;
 mod oauth;
 mod publish;
@@ -23,9 +24,13 @@ impl Guest for Agency {
         Json(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }))
       }),
       routing::post("/api/agency/stripe/webhook", stripe::webhook),
+      routing::post("/api/agency/stripe/checkout", stripe::checkout),
+      routing::post("/api/agency/stripe/portal", stripe::portal),
+      routing::post("/api/agency/stripe/cancel", stripe::cancel),
       routing::post("/api/agency/oauth/{platform}/start", oauth::start),
       routing::get("/api/agency/oauth/{platform}/callback", oauth::callback),
       routing::get("/api/agency/media/{id}/{sig}", publish::media),
+      routing::get("/api/agency/media/{id}/{sig}/jpeg", publish::media_jpeg),
     ]
   }
 
@@ -34,6 +39,11 @@ impl Guest for Agency {
       // Every minute, with a 15 minute budget for slow video uploads.
       Job::new("publish-due-posts", "0 * * * * *", Some(15 * 60 * 1000), async || {
         publish::run_due().await
+      })
+      .expect("valid cron spec"),
+      // Every minute: resume abandoned video jobs and check costs against OpenRouter's billing.
+      Job::new("reconcile-generations", "30 * * * * *", Some(5 * 60 * 1000), async || {
+        generation::reconcile().await
       })
       .expect("valid cron spec"),
       Job::hourly("expire-subscriptions", async || stripe::expire_subscriptions().await),

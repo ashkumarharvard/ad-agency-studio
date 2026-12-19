@@ -7,6 +7,7 @@ import urllib.error
 import urllib.request
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 BASE = ARGS[0] if ARGS else "http://127.0.0.1:4000"
 PW = "devpassword123"
 failures = []
@@ -66,11 +67,12 @@ expect("manager accepts invite", create("members", {"agency_id": int(agency), "u
 expect("manager invites artist", create("invites", {"agency_id": int(agency), "email": "artist@example.com", "role": "artist", "invited_by": mgr["sub"]}, mgr)[0], True)
 expect("artist cannot claim manager role", create("members", {"agency_id": int(agency), "user": art["sub"], "role": "manager", "email": "artist@example.com"}, art)[0], False)
 expect("artist accepts invite", create("members", {"agency_id": int(agency), "user": art["sub"], "role": "artist", "email": "artist@example.com"}, art)[0], True)
-expect("manager can set openrouter key", call("PATCH", f"/api/records/v1/agencies/{agency}", {"openrouter_key": "sk-test"}, mgr)[0], True)
 expect("manager cannot mark subscription active", call("PATCH", f"/api/records/v1/agencies/{agency}", {"subscription_status": "active"}, mgr)[0], False)
 expect("artist cannot update agency", call("PATCH", f"/api/records/v1/agencies/{agency}", {"name": "Hacked"}, art)[0], False)
 s, cust = create("customers", {"agency_id": int(agency), "name": "Acme", "created_by": mgr["sub"]}, mgr)
 expect("manager creates customer", s, True)
+expect("manager sets customer OpenRouter key", call("PATCH", f"/api/records/v1/customers/{cust}", {"openrouter_key": "sk-or-test"}, mgr)[0], True)
+expect("manager cannot fake OpenRouter spend", call("PATCH", f"/api/records/v1/customers/{cust}", {"openrouter_usage_month": 0}, mgr)[0], False)
 expect("artist cannot create customer", create("customers", {"agency_id": int(agency), "name": "Nope", "created_by": art["sub"]}, art)[0], False)
 expect("artist sees customers", 200 if count("customers_view", art) == 1 else 500, True)
 expect("campaign needs a customer", create("campaigns", {"agency_id": int(agency), "name": "Orphan", "created_by": mgr["sub"]}, mgr)[0], False)
@@ -79,11 +81,23 @@ expect("manager creates campaign", s, True)
 expect("artist cannot create campaign", create("campaigns", {"agency_id": int(agency), "customer_id": int(cust), "name": "Nope", "created_by": art["sub"]}, art)[0], False)
 expect("artist cannot post to unassigned campaign", create("contents", {"agency_id": int(agency), "campaign_id": int(camp), "user": art["sub"], "kind": "text", "model": "m", "prompt": "p"}, art)[0], False)
 expect("manager assigns artist", create("campaign_artists", {"agency_id": int(agency), "campaign_id": int(camp), "user": art["sub"]}, mgr)[0], True)
-s, content = create("contents", {"agency_id": int(agency), "campaign_id": int(camp), "user": art["sub"], "kind": "image", "model": "m", "prompt": "p", "file": {"filename": "a.png", "content_type": "image/png", "data": base64.b64encode(b"\x89PNG fake").decode()}}, art)
+s, content = create("contents", {"agency_id": int(agency), "campaign_id": int(camp), "user": art["sub"], "kind": "image", "model": "m", "prompt": "p", "file": {"filename": "a.png", "content_type": "image/png", "data": PNG_1X1}}, art)
 expect("artist creates content with file in assigned campaign", s, True)
-expect("artist logs usage", create("usage_records", {"agency_id": int(agency), "content_id": int(content), "user": art["sub"], "kind": "image", "model": "m", "total_tokens": 10, "cost": 0.01}, art)[0], True)
-expect("manager logs usage", create("usage_records", {"agency_id": int(agency), "user": mgr["sub"], "kind": "text", "model": "m", "total_tokens": 5, "cost": 0.02}, mgr)[0], True)
-expect("artist cannot log usage as manager", create("usage_records", {"agency_id": int(agency), "user": mgr["sub"], "kind": "text", "model": "m"}, art)[0], False)
+# --- Generation outbox: a 'started' usage row is written before OpenRouter is called ---
+start = {"agency_id": int(agency), "customer_id": int(cust), "campaign_id": int(camp), "user": art["sub"], "kind": "image", "model": "m", "prompt": "p", "status": "started"}
+expect("usage cannot start completed", create("usage_records", {**start, "status": "succeeded", "cost": 0.01}, art)[0], False)
+expect("usage cannot start with a cost", create("usage_records", {**start, "cost": 0.01}, art)[0], False)
+expect("usage needs a customer", create("usage_records", {**start, "customer_id": None}, art)[0], False)
+expect("usage campaign must belong to its customer", create("usage_records", {**start, "customer_id": 999999}, art)[0], False)
+s, u0 = create("usage_records", start, art)
+expect("artist starts generation", s, True)
+expect("artist completes generation", call("PATCH", f"/api/records/v1/usage_records/{u0}", {"status": "succeeded", "total_tokens": 10, "cost": 0.01, "generation_id": "gen-smoke-1"}, art)[0], True)
+expect("completed cost is final", call("PATCH", f"/api/records/v1/usage_records/{u0}", {"cost": 0}, art)[0], False)
+expect("artist cannot mark cost verified", call("PATCH", f"/api/records/v1/usage_records/{u0}", {"billed_cost": 0}, art)[0], False)
+expect("artist cannot reopen generation", call("PATCH", f"/api/records/v1/usage_records/{u0}", {"status": "started"}, art)[0], False)
+s, m0 = create("usage_records", {**start, "user": mgr["sub"], "kind": "text"}, mgr)
+expect("manager starts generation", s, True)
+expect("artist cannot log usage as manager", create("usage_records", {**start, "user": mgr["sub"]}, art)[0], False)
 expect("artist sees only own usage", 200 if count("usage_records", art) == 1 else 500, True)
 expect("manager sees all usage", 200 if count("usage_records", mgr) == 2 else 500, True)
 expect("manager sees shared content", 200 if count("contents", mgr) == 1 else 500, True)
@@ -134,22 +148,28 @@ s, mf = create("model_filters", {"kind": "text", "model_id": "anthropic/claude-3
 expect("admin approves model", s, True)
 expect("duplicate approval rejected", create("model_filters", {"kind": "text", "model_id": "anthropic/claude-3.5-haiku"}, admin)[0], False)
 expect("admin removes model", call("DELETE", f"/api/records/v1/model_filters/{mf}", None, admin)[0], True)
-s, k = call("GET", f"/api/records/v1/agencies/{agency}", None, art)
-expect("artist gets own agency key", 200 if s == 200 and k["openrouter_key"] == "sk-test" else 500, True)
-s, k = call("GET", f"/api/records/v1/agencies/{other}", None, admin)
-expect("new agency gets placeholder key", 200 if s == 200 and k["openrouter_key"] == "sk-or-v1-FAKE-KEY-REPLACE-ME" else 500, True)
-expect("artist cannot read other agency key", call("GET", f"/api/records/v1/agencies/{other}", None, art)[0], False)
+s, k = call("GET", f"/api/records/v1/customer_keys_view/{cust}", None, art)
+expect("artist gets the customer's key", 200 if s == 200 and k["openrouter_key"] == "sk-or-test" else 500, True)
+s, k = call("GET", f"/api/records/v1/customers_view/{cust}", None, art)
+expect("customer list shows only a key hint", 200 if s == 200 and "openrouter_key" not in k and k["openrouter_key_hint"].endswith("test") else 500, True)
+s, a = call("GET", f"/api/records/v1/agencies/{agency}", None, mgr)
+expect("agency has no OpenRouter key", 200 if s == 200 and "openrouter_key" not in a else 500, True)
+expect("outsider cannot read customer key", call("GET", f"/api/records/v1/customer_keys_view/{cust}", None, admin)[0], False)
 
 # --- Save-on-confirm: usage first, content linked later ---
-s, u = create("usage_records", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "model": "m", "total_tokens": 3, "cost": 0.001}, art)
+s, u = create("usage_records", {**start, "campaign_id": None, "kind": "text"}, art)
 expect("artist records unsaved generation usage", s, True)
+call("PATCH", f"/api/records/v1/usage_records/{u}", {"status": "succeeded", "total_tokens": 3, "cost": 0.001}, art)
 expect("content needs a customer", create("contents", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "x"}, art)[0], False)
 expect("content needs this agency's customer", create("contents", {"agency_id": int(agency), "customer_id": 999999, "user": art["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "x"}, art)[0], False)
 expect("campaign content takes its customer", 200 if call("GET", f"/api/records/v1/contents/{content}", None, art)[1]["customer_id"] == int(cust) else 500, True)
-s, saved = create("contents", {"agency_id": int(agency), "customer_id": int(cust), "user": art["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "Hello"}, art)
-expect("artist links usage to saved content", call("PATCH", f"/api/records/v1/usage_records/{u}", {"content_id": int(saved)}, art)[0], True)
+expect("cannot save with someone else's usage", create("contents", {"agency_id": int(agency), "customer_id": int(cust), "user": mgr["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "x", "usage_id": int(u)}, mgr)[0], False)
+s, saved = create("contents", {"agency_id": int(agency), "customer_id": int(cust), "user": art["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "Hello", "usage_id": int(u)}, art)
+expect("saving content links its usage in the same write", 200 if s == 200 and call("GET", f"/api/records/v1/usage_records/{u}", None, art)[1]["content_id"] == int(saved) else 500, True)
+expect("artist cannot relink usage", call("PATCH", f"/api/records/v1/usage_records/{u}", {"content_id": int(content)}, art)[0], False)
 expect("artist cannot change recorded cost", call("PATCH", f"/api/records/v1/usage_records/{u}", {"cost": 0}, art)[0], False)
-expect("manager cannot edit artist usage", call("PATCH", f"/api/records/v1/usage_records/{u}", {"content_id": int(content)}, mgr)[0], False)
+expect("manager cannot edit artist usage", call("PATCH", f"/api/records/v1/usage_records/{u}", {"dismissed": 1}, mgr)[0], False)
+expect("artist dismisses a finished generation", call("PATCH", f"/api/records/v1/usage_records/{u0}", {"dismissed": 1}, art)[0], True)
 s, up = create("contents", {"agency_id": int(agency), "customer_id": int(cust), "user": art["sub"], "kind": "text", "source": "uploaded", "model": "upload", "prompt": "My copy", "text_output": "Custom text"}, art)
 expect("artist uploads custom content", s, True)
 expect("invalid source rejected", create("contents", {"agency_id": int(agency), "customer_id": int(cust), "user": art["sub"], "kind": "text", "source": "x", "model": "upload", "prompt": "p"}, art)[0], False)
@@ -198,7 +218,7 @@ expect("admin reads feedback with server-set author and date", 200 if s == 200 a
        and row["author_name"] != "Fake" and row["created"] < 9999999999 else 500, True)
 
 s, campm = create("campaigns", {"agency_id": int(agency), "customer_id": int(cust), "name": "Mover", "objective": "o", "created_by": mgr["sub"]}, mgr)
-s, cm = create("contents", {"agency_id": int(agency), "campaign_id": int(campm), "customer_id": int(cust), "user": mgr["sub"], "kind": "image", "model": "m", "prompt": "p", "file": {"filename": "m.png", "content_type": "image/png", "data": base64.b64encode(b"\x89PNG fake").decode()}}, mgr)
+s, cm = create("contents", {"agency_id": int(agency), "campaign_id": int(campm), "customer_id": int(cust), "user": mgr["sub"], "kind": "image", "model": "m", "prompt": "p", "file": {"filename": "m.png", "content_type": "image/png", "data": PNG_1X1}}, mgr)
 expect("unqueued campaign moves customer", call("PATCH", f"/api/records/v1/campaigns/{campm}", {"customer_id": int(cust2)}, mgr)[0], True)
 expect("moving a campaign moves its content", 200 if call("GET", f"/api/records/v1/contents/{cm}", None, mgr)[1]["customer_id"] == int(cust2) else 500, True)
 s, sm = create("schedules", {"agency_id": int(agency), "content_id": int(cm), "social_account_id": int(social2), "scheduled_at": 1900000000, "created_by": mgr["sub"]}, mgr)
@@ -211,7 +231,8 @@ expect("campaign with a mismatched post can still be renamed", call("PATCH", f"/
 
 if "--handlers" in sys.argv:
     import handler_checks
-    handler_checks.run(call, create, count, expect, admin, mgr, art, int(agency), int(content), BASE)
+    handler_checks.run(call, create, count, expect, admin, mgr, art, int(agency), int(content), BASE,
+                       usage=int(u0), customer=int(cust), art_start=start)
 
 print(f"\n{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

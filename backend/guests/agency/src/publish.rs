@@ -298,7 +298,11 @@ async fn instagram(st: &Settings, p: &Post) -> R<String> {
   if st.public_url.is_empty() {
     return Err("Set the public URL in Admin > Platform settings; Instagram downloads media from it".into());
   }
-  let media = media_url(st, p.content_id);
+  let mut media = media_url(st, p.content_id);
+  // Instagram only accepts JPEG photos; other formats are converted when Instagram fetches them.
+  if p.kind != "video" && !is_jpeg(&p.file) {
+    media.push_str("/jpeg");
+  }
   let caption = message(p);
   let url = format!("{}/{}/media", st.graph, p.target);
   let mut fields = vec![("caption", caption.as_str()), ("access_token", p.token.as_str())];
@@ -465,8 +469,40 @@ async fn refresh_tiktok(st: &Settings, customer_id: i64, account_id: i64, refres
   Ok(token)
 }
 
+fn is_jpeg(file_json: &str) -> bool {
+  let f: Json = serde_json::from_str(file_json).unwrap_or_default();
+  let ct = f["content_type"].as_str().or(f["mime_type"].as_str()).unwrap_or_default();
+  ct.eq_ignore_ascii_case("image/jpeg") || ct.eq_ignore_ascii_case("image/jpg")
+}
+
+/// Re-encodes PNG, WebP or GIF as JPEG, flattening transparency onto white.
+pub fn to_jpeg(bytes: &[u8]) -> R<Vec<u8>> {
+  let img = image::load_from_memory(bytes).map_err(|e| format!("Cannot read the image: {e}"))?;
+  let rgba = img.to_rgba8();
+  let flat = image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+    let p = rgba.get_pixel(x, y).0;
+    let a = p[3] as u32;
+    let mix = |c: u8| ((c as u32 * a + 255 * (255 - a)) / 255) as u8;
+    image::Rgb([mix(p[0]), mix(p[1]), mix(p[2])])
+  });
+  let mut out = Vec::new();
+  image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92)
+    .encode_image(&flat)
+    .map_err(|e| format!("Cannot encode JPEG: {e}"))?;
+  Ok(out)
+}
+
+/// Same as `media`, but always answers with a JPEG (for Instagram).
+pub async fn media_jpeg(req: Request) -> Result<http::Response<Body>, HttpError> {
+  serve_media(req, true).await
+}
+
 /// Serves a content file at a signed URL so Instagram can download it.
 pub async fn media(req: Request) -> Result<http::Response<Body>, HttpError> {
+  serve_media(req, false).await
+}
+
+async fn serve_media(req: Request, jpeg: bool) -> Result<http::Response<Body>, HttpError> {
   let not_found = || HttpError::status(StatusCode::NOT_FOUND);
   let id: i64 = req
     .path_param("id")
@@ -484,10 +520,41 @@ pub async fn media(req: Request) -> Result<http::Response<Body>, HttpError> {
   .await
   .map_err(internal)?;
   let file = s(r.first().and_then(|r| r.first()));
-  let (bytes, ct, _) = load_media(&file).map_err(|e| http_err(StatusCode::NOT_FOUND, e))?;
+  let (mut bytes, mut ct, _) = load_media(&file).map_err(|e| http_err(StatusCode::NOT_FOUND, e))?;
+  if jpeg && !is_jpeg(&file) {
+    if !ct.starts_with("image/") {
+      return Err(http_err(StatusCode::UNSUPPORTED_MEDIA_TYPE, "only images convert to JPEG"));
+    }
+    bytes = to_jpeg(&bytes).map_err(|e| http_err(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    ct = "image/jpeg".to_string();
+  }
   http::Response::builder()
     .header("content-type", ct)
     .header("cache-control", "public, max-age=3600")
     .body(Body::from(bytes))
     .map_err(internal)
+}
+
+#[cfg(test)]
+mod jpeg_tests {
+  use super::*;
+
+  #[test]
+  fn converts_transparent_png_to_jpeg() {
+    let img = image::RgbaImage::from_pixel(4, 3, image::Rgba([10, 20, 200, 0]));
+    let mut png = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let jpg = to_jpeg(png.get_ref()).unwrap();
+    assert_eq!(&jpg[..3], &[0xFF, 0xD8, 0xFF]);
+    let back = image::load_from_memory(&jpg).unwrap().to_rgb8();
+    assert_eq!((back.width(), back.height()), (4, 3));
+    assert!(back.get_pixel(0, 0).0.iter().all(|c| *c > 240), "transparent pixels become white");
+  }
+
+  #[test]
+  fn detects_jpeg_files() {
+    assert!(is_jpeg(r#"{"content_type":"image/jpeg"}"#));
+    assert!(!is_jpeg(r#"{"content_type":"image/png"}"#));
+    assert!(!is_jpeg("not json"));
+  }
 }
