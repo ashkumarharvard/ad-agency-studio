@@ -259,42 +259,99 @@ class _CalendarScreenState extends State<CalendarScreen> {
     if (choice != null && mounted) await _review(x, choice);
   }
 
-  Future<void> _resubmit(Rec x) async {
+  /// Edits caption and time. A rejected post goes back to the managers for approval.
+  Future<void> _edit(Rec x, {required bool resubmit}) async {
     final caption = TextEditingController(text: '${x['caption'] ?? ''}');
+    var when = fromEpoch(x['scheduled_at']);
+    final now = DateTime.now();
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Edit and resubmit'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (x['review_note'] != null) Text('Manager: ${x['review_note']}'),
-            TextField(
-              controller: caption,
-              maxLines: 4,
-              decoration: const InputDecoration(labelText: 'Caption'),
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: Text(resubmit ? 'Edit and resubmit' : 'Edit post'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (x['review_note'] != null && resubmit)
+                Text('Manager: ${x['review_note']}'),
+              TextField(
+                controller: caption,
+                maxLines: 4,
+                decoration: const InputDecoration(labelText: 'Caption'),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.event),
+                    label: Text(fmtDate(toEpoch(when))),
+                    onPressed: () async {
+                      final d = await showDatePicker(
+                        context: c,
+                        initialDate: when.isBefore(now) ? now : when,
+                        firstDate: DateTime(now.year, now.month, now.day),
+                        lastDate: DateTime(now.year + 2),
+                      );
+                      if (d != null) {
+                        set(
+                          () => when = DateTime(
+                            d.year,
+                            d.month,
+                            d.day,
+                            when.hour,
+                            when.minute,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.schedule),
+                    label: Text(TimeOfDay.fromDateTime(when).format(c)),
+                    onPressed: () async {
+                      final t = await showTimePicker(
+                        context: c,
+                        initialTime: TimeOfDay.fromDateTime(when),
+                      );
+                      if (t != null) {
+                        set(
+                          () => when = DateTime(
+                            when.year,
+                            when.month,
+                            when.day,
+                            t.hour,
+                            t.minute,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(resubmit ? 'Resubmit' : 'Save'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Resubmit'),
-          ),
-        ],
       ),
     );
     if (ok != true || !mounted) return;
     await _update(x, {
-      'approval': 'pending',
-      'status': 'scheduled',
+      if (resubmit) ...{'approval': 'pending', 'status': 'scheduled'},
       'caption': caption.text.trim(),
-    }, 'Sent to a manager for approval');
+      'scheduled_at': toEpoch(when),
+    }, resubmit ? 'Sent to a manager for approval' : 'Post updated');
   }
 
   Widget _item(
@@ -383,11 +440,19 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 icon: const Icon(Icons.block),
                 onPressed: () => _review(x, false),
               ),
-            if (x['created_by'] == s.userId && open && approval == 'rejected')
-              IconButton(
-                tooltip: 'Edit and resubmit',
-                icon: const Icon(Icons.replay),
-                onPressed: () => _resubmit(x),
+            if (canEdit &&
+                open &&
+                (x['status'] == 'scheduled' || approval == 'rejected'))
+              Builder(
+                builder: (context) {
+                  final resubmit =
+                      approval == 'rejected' && x['created_by'] == s.userId;
+                  return IconButton(
+                    tooltip: resubmit ? 'Edit and resubmit' : 'Edit',
+                    icon: Icon(resubmit ? Icons.replay : Icons.edit_outlined),
+                    onPressed: () => _edit(x, resubmit: resubmit),
+                  );
+                },
               ),
             if (canEdit &&
                 approval == 'approved' &&
