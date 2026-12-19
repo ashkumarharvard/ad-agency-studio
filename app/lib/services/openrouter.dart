@@ -168,7 +168,7 @@ class OpenRouterService {
           {'role': 'user', 'content': prompt},
         ],
         'temperature': ?temperature,
-        if (maxTokens != null) 'max_tokens': maxTokens,
+        'max_tokens': ?maxTokens,
         if (reasoning) 'reasoning': {'effort': 'low'},
         'usage': {'include': true},
       }),

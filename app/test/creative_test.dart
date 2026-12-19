@@ -58,6 +58,21 @@ void main() {
     expect(e.upTo, isTrue);
     expect(e.usd, closeTo(100 * 0.000001 + 150 * 0.00001, 1e-12));
     expect(s.toJson(ContentKind.text)['temperature'], 0.7);
+    final reasoning = ModelCaps.fromCatalog(ContentKind.text, {
+      'pricing': {'prompt': '0', 'completion': '0.00001'},
+      'supported_parameters': ['max_tokens', 'reasoning'],
+    });
+    expect(maxOutputTokens(reasoning, Length.short), 150 + 1024);
+    expect(
+      estimateCost(ContentKind.text, reasoning, s, promptChars: 0)!.usd,
+      closeTo(1174 * 0.00001, 1e-12),
+    );
+    final uncapped = ModelCaps.fromCatalog(ContentKind.text, {
+      'pricing': {'prompt': '0', 'completion': '0.00001'},
+      'supported_parameters': ['temperature'],
+    });
+    expect(maxOutputTokens(uncapped, Length.short), isNull);
+    expect(estimateCost(ContentKind.text, uncapped, s, promptChars: 0), isNull);
   });
 
   test('image caps drop auto and keep declared options', () {
