@@ -728,6 +728,9 @@ class _GenerateScreenState extends State<GenerateScreen> {
           onChanged: (cu, ca) => setState(() {
             _customerId = cu;
             _campaignId = ca;
+            if (_attachment?.customerId case final id? when id != cu) {
+              _attachment = null;
+            }
           }),
         ),
         if (_brief case final brief?)
