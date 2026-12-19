@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
 import '../theme/brand.dart';
 import '../widgets/adaptive.dart';
+import '../widgets/announcements.dart';
 import 'admin_overview_screen.dart';
 import 'admin_screen.dart';
 import 'billing_screen.dart';
@@ -307,6 +308,8 @@ class _HomeShellState extends State<HomeShell> {
       actionsPadding: EdgeInsets.only(right: size.margin - 8),
       actions: [
         _AgencyPicker(compact: size.isCompact),
+        const SizedBox(width: 8),
+        const AnnouncementsButton(),
         const SizedBox(width: 8),
         const _AccountMenu(),
       ],

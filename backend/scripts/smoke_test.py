@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Exercises the record API access rules end to end against a seeded dev server."""
 import base64
+import http.client
 import json
 import sys
+import threading
+import time
+import urllib.parse
 import urllib.error
 import urllib.request
 
@@ -25,6 +29,37 @@ def call(method, path, body=None, tok=None):
             return r.status, (json.loads(raw) if raw.startswith(("{", "[")) else raw)
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode()
+
+
+def listen(api, tok, seconds=3):
+    """Collects record-subscription (SSE) events for `seconds` in the background."""
+    events = []
+    u = urllib.parse.urlparse(BASE)
+
+    def run():
+        conn = http.client.HTTPConnection(u.hostname, u.port, timeout=seconds)
+        conn.request("GET", f"/api/records/v1/{api}/subscribe/*",
+                     headers={"authorization": f"Bearer {tok['auth_token']}"})
+        r = conn.getresponse()
+        events.append(r.status)
+        buf = ""
+        try:
+            while True:
+                line = r.fp.readline().decode()
+                if not line:
+                    break
+                if line.startswith("data:"):
+                    buf += line[5:].strip()
+                elif line.strip() == "" and buf:
+                    events.append(json.loads(buf))
+                    buf = ""
+        except OSError:
+            pass
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    time.sleep(0.5)
+    return t, events
 
 
 def login(email):
@@ -246,6 +281,47 @@ if "--handlers" in sys.argv:
     import handler_checks
     handler_checks.run(call, create, count, expect, admin, mgr, art, int(agency), int(content), BASE,
                        usage=int(u0), customer=int(cust), art_start=start)
+
+# --- Announcements: managers post, members get them live, admin cleans up ---
+req = urllib.request.Request(BASE + "/api/_admin/user", method="POST", data=json.dumps(
+    {"email": "other.manager@example.com", "password": PW, "verified": True, "admin": False}).encode())
+req.add_header("content-type", "application/json")
+req.add_header("authorization", f"Bearer {admin['auth_token']}")
+req.add_header("csrf-token", admin.get("csrf_token", ""))
+urllib.request.urlopen(req).read()
+create("invites", {"agency_id": int(other), "email": "other.manager@example.com", "role": "manager", "invited_by": admin["sub"]}, admin)
+omgr = login("other.manager@example.com")
+create("members", {"agency_id": int(other), "user": omgr["sub"], "role": "manager", "email": "other.manager@example.com"}, omgr)
+
+ta, art_events = listen("announcements", art)
+to, other_events = listen("announcements", omgr)
+tad, admin_events = listen("announcements", admin)
+ann = {"agency_id": int(agency), "author": mgr["sub"], "author_email": "manager@example.com", "title": "Hello team", "body": "Shoot at 3"}
+s, a1 = create("announcements", ann, mgr)
+expect("manager posts announcement", s, True)
+expect("artist cannot post announcement", create("announcements", {**ann, "author": art["sub"], "author_email": "artist@example.com"}, art)[0], False)
+expect("admin does not post announcements", create("announcements", {**ann, "author": admin["sub"], "author_email": "admin@example.com"}, admin)[0], False)
+expect("cannot post as someone else", create("announcements", {**ann, "author_email": "x@example.com"}, mgr)[0], False)
+expect("cannot backdate announcement", create("announcements", {**ann, "created": 1}, mgr)[0], False)
+expect("other agency's manager cannot post here", create("announcements", {**ann, "author": omgr["sub"], "author_email": "other.manager@example.com"}, omgr)[0], False)
+for t in (ta, to, tad):
+    t.join()
+got = lambda evs: [e for e in evs if isinstance(e, dict) and e.get("Insert", {}).get("id") == int(a1)]
+expect("artist receives announcement live", 200 if art_events[:1] == [200] and got(art_events) else 500, True)
+expect("admin receives announcement live", 200 if got(admin_events) else 500, True)
+expect("other agency does not receive it", 200 if not got(other_events) else 500, True)
+expect("other agency cannot list it", 200 if count("announcements", omgr) == 0 else 500, True)
+expect("artist lists announcement", 200 if count("announcements", art) >= 1 else 500, True)
+s, rd = create("announcement_reads", {"user": art["sub"], "seen_until": 5}, art)
+expect("user stores read marker", s, True)
+expect("one read marker per user", create("announcement_reads", {"user": art["sub"], "seen_until": 6}, art)[0], False)
+expect("cannot write another user's read marker", create("announcement_reads", {"user": mgr["sub"], "seen_until": 6}, art)[0], False)
+expect("user updates read marker", call("PATCH", f"/api/records/v1/announcement_reads/{rd}", {"seen_until": 9}, art)[0], True)
+expect("others cannot read a read marker", call("GET", f"/api/records/v1/announcement_reads/{rd}", None, mgr)[0], False)
+expect("artist cannot delete announcement", call("DELETE", f"/api/records/v1/announcements/{a1}", None, art)[0], False)
+s, a2 = create("announcements", {**ann, "title": "Second"}, mgr)
+expect("author deletes own announcement", call("DELETE", f"/api/records/v1/announcements/{a2}", None, mgr)[0], True)
+expect("admin cleans up announcements", call("DELETE", f"/api/records/v1/announcements/{a1}", None, admin)[0], True)
 
 print(f"\n{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

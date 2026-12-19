@@ -163,5 +163,22 @@ record_apis: [
     acl_authenticated: [CREATE, READ, DELETE]
     create_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
     delete_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
+  },
+  {
+    name: "announcements"
+    table_name: "announcements"
+    acl_authenticated: [CREATE, READ, DELETE]
+    enable_subscriptions: true
+    create_access_rule: "_REQ_.author = _USER_.id AND _REQ_.author_email = (SELECT email FROM _user WHERE id = _USER_.id) AND _REQ_.created IS NULL AND EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _REQ_.agency_id AND role = 'manager')"
+    read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id)"
+    delete_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR _ROW_.author = _USER_.id"
+  },
+  {
+    name: "announcement_reads"
+    table_name: "announcement_reads"
+    acl_authenticated: [CREATE, READ, UPDATE]
+    create_access_rule: "_REQ_.user = _USER_.id"
+    read_access_rule: "_ROW_.user = _USER_.id"
+    update_access_rule: "_ROW_.user = _USER_.id AND (_REQ_.user IS NULL OR _REQ_.user = _USER_.id)"
   }
 ]

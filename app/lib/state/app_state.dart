@@ -6,6 +6,7 @@ import 'package:trailbase/trailbase.dart';
 
 import '../config.dart';
 import '../services/openrouter.dart';
+import 'announcements.dart';
 
 typedef Rec = Map<String, dynamic>;
 
@@ -32,6 +33,8 @@ class AppState extends ChangeNotifier {
 
   /// Bumped on every refresh so open screens reload their data.
   int refreshTick = 0;
+
+  late final announcements = Announcements(this);
 
   Role? get role {
     if (agency == null) return isAdmin ? Role.admin : null;
@@ -117,6 +120,7 @@ class AppState extends ChangeNotifier {
       await client.logout();
     } catch (_) {}
     _onAuthChange(client, null);
+    announcements.stop();
     userId = null;
     email = '';
     isAdmin = false;
@@ -136,6 +140,7 @@ class AppState extends ChangeNotifier {
     final me = await api('me').read(RecordId.parse(u.id));
     isAdmin = me['admin'] == 1;
     await refresh();
+    announcements.start();
   }
 
   /// Reloads memberships, visible agencies and pending invites.

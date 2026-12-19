@@ -9,8 +9,10 @@ all persistence, auth and role checks are TrailBase record APIs with SQL access 
 | Role | Can do |
 |------|--------|
 | Admin (TrailBase admin user) | Read-only **Overview** of every agency → customer → content, campaigns, posts and costs (app vs OpenRouter bill, by month/member/model, CSV) plus each agency's subscription and payments; no generating or uploading. Create agencies, enroll managers, set monthly fee / optional Stripe price per agency, confirm payments, approve OpenRouter models for all agencies, platform settings (Stripe, public URL) |
-| Manager | Enroll artists, agency customers, campaigns per customer + objectives + artist assignment, generate, view all usage/cost and reconciliation, social accounts and OpenRouter key per customer, subscription (subscribe, cancel anytime) |
+| Manager | Enroll artists, agency customers, campaigns per customer + objectives + artist assignment, generate, view all usage/cost and reconciliation, social accounts and OpenRouter key per customer, subscription (subscribe, cancel anytime), post **announcements** to the agency |
 | Artist | Generate in assigned campaigns, shared library, own usage/cost only, schedule posts |
+
+**Announcements:** the megaphone in the top bar shows the unread count and opens the messages dialog. New announcements reach every signed-in member of the agency (and the admin) live, without a page refresh, through a TrailBase record subscription (`enable_subscriptions` on the `announcements` API; the Dart SDK's `subscribeAll` streams server-sent events). Read state is per user (`announcement_reads`). Authors delete their own; the admin can **Clear all**.
 
 ## Layout
 
