@@ -368,11 +368,13 @@ class _HomeShellState extends State<HomeShell> {
         ),
       );
     }
+    // The large layout has no modal drawer, so a drawer left open while widening is gone.
+    final drawerOpen = _drawerOpen && size.index < WindowSize.large.index;
     return PopScope(
-      canPop: index == 0 && !_drawerOpen,
+      canPop: index == 0 && !drawerOpen,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_drawerOpen) {
+        if (drawerOpen) {
           _scaffold.currentState?.closeDrawer();
         } else {
           _go(dests.first);
