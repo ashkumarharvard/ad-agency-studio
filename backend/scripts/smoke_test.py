@@ -181,6 +181,7 @@ s, uid = create("schedules", {"agency_id": int(agency), "content_id": int(up), "
 call("PATCH", f"/api/records/v1/schedules/{uid}", {"approval": "approved", "reviewed_by": mgr["sub"]}, mgr)
 expect("artist edits approved content", call("PATCH", f"/api/records/v1/contents/{up}", {"text_output": "Swapped text"}, art)[0], True)
 expect("content edit sends post back for approval", 200 if call("GET", f"/api/records/v1/schedules/{uid}", None, art)[1]["approval"] == "pending" else 500, True)
+expect("content with queued posts keeps its customer", call("PATCH", f"/api/records/v1/contents/{up}", {"customer_id": int(cust2)}, art)[0], False)
 s, mid = create("schedules", {"agency_id": int(agency), "content_id": int(content), "social_account_id": int(social), "scheduled_at": 1900000000, "created_by": mgr["sub"]}, mgr)
 expect("manager schedule is approved", 200 if call("GET", f"/api/records/v1/schedules/{mid}", None, mgr)[1]["approval"] == "approved" else 500, True)
 

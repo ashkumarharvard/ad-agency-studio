@@ -85,7 +85,11 @@ APIS = [
          read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
          update=(f"(_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}) AND {same_agency()}"
                  " AND (_REQ_.user IS NULL OR _REQ_.user = _ROW_.user)"
-                 f" AND (_REQ_.customer_id IS NULL OR {customer_of('_REQ_.customer_id', '_ROW_.agency_id')})"),
+                 f" AND (_REQ_.customer_id IS NULL OR {customer_of('_REQ_.customer_id', '_ROW_.agency_id')}"
+                 # Queued posts must stay on the new customer's accounts.
+                 " AND NOT EXISTS(SELECT 1 FROM schedules sc JOIN social_accounts sa ON sa.id = sc.social_account_id"
+                 " WHERE sc.content_id = _ROW_.id AND sc.status IN ('scheduled', 'publishing', 'failed')"
+                 " AND sa.customer_id IS NOT _REQ_.customer_id))"),
          delete=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}"),
     dict(name="usage_records", table="usage_records", acl=["CREATE", "READ", "UPDATE"],
          create=f"_REQ_.user = _USER_.id AND {member('_REQ_.agency_id')}",
