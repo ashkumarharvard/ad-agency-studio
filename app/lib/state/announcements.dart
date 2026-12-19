@@ -59,7 +59,11 @@ class Announcements extends ChangeNotifier {
     try {
       // Subscribe before loading so nothing posted in between is missed.
       final stream = await _app.api('announcements').subscribeAll();
-      if (gen != _gen) return;
+      if (gen != _gen) {
+        // Stopped (e.g. signed out) mid-handshake: close this connection.
+        await stream.listen(null).cancel();
+        return;
+      }
       _sub = stream.listen(
         (e) => _onEvent(gen, e),
         onError: (_) => _reconnect(gen),
@@ -78,8 +82,18 @@ class Announcements extends ChangeNotifier {
     }
   }
 
+  /// The TrailBase client caches subscription handshakes per URL, including
+  /// failed or pending ones; drop them so the next attempt connects afresh.
+  void _dropCachedStream() {
+    // ignore: invalid_use_of_visible_for_testing_member
+    _app.client.cache.removeWhere(
+      (k, _) => k.contains('/announcements/subscribe/'),
+    );
+  }
+
   void _reconnect(int gen) {
     if (gen != _gen) return;
+    _dropCachedStream();
     connected = false;
     notifyListeners();
     _retry?.cancel();
@@ -107,6 +121,7 @@ class Announcements extends ChangeNotifier {
     _retry?.cancel();
     _sub?.cancel();
     _sub = null;
+    _dropCachedStream();
     items = [];
     seenUntil = 0;
     _readId = null;
