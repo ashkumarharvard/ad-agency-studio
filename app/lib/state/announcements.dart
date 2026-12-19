@@ -69,7 +69,9 @@ class Announcements extends ChangeNotifier {
         onError: (_) => _reconnect(gen),
         onDone: () => _reconnect(gen),
       );
-      final rows = await _app.listAll('announcements', order: ['-created']);
+      // Default (id) order keeps cursor paging; sort newest first locally.
+      final rows = await _app.listAll('announcements')
+        ..sort((a, b) => (b['created'] as int).compareTo(a['created'] as int));
       final reads = await _app.listAll('announcement_reads');
       if (gen != _gen) return;
       items = rows;
