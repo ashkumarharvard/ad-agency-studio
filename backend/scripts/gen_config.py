@@ -64,7 +64,13 @@ APIS = [
                  f" AND {customer_of('_REQ_.customer_id', '_REQ_.agency_id')}"),
          read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
          update=(f"{manager('_ROW_.agency_id')} AND {same_agency()} AND (_REQ_.customer_id IS NULL"
-                 f" OR {customer_of('_REQ_.customer_id', '_ROW_.agency_id')})"),
+                 f" OR {customer_of('_REQ_.customer_id', '_ROW_.agency_id')}"
+                 # Queued posts of the campaign or its content must stay on the new customer's accounts.
+                 " AND NOT EXISTS(SELECT 1 FROM schedules sc JOIN social_accounts sa ON sa.id = sc.social_account_id"
+                 " LEFT JOIN contents ct ON ct.id = sc.content_id"
+                 " WHERE (sc.campaign_id = _ROW_.id OR ct.campaign_id = _ROW_.id)"
+                 " AND sc.status IN ('scheduled', 'publishing', 'failed')"
+                 " AND sa.customer_id IS NOT _REQ_.customer_id))"),
          delete=manager("_ROW_.agency_id")),
     dict(name="campaign_artists", table="campaign_artists", acl=["CREATE", "READ", "DELETE"],
          create=(f"{manager('_REQ_.agency_id')} AND EXISTS(SELECT 1 FROM campaigns c"
@@ -89,7 +95,12 @@ APIS = [
                  # Queued posts must stay on the new customer's accounts.
                  " AND NOT EXISTS(SELECT 1 FROM schedules sc JOIN social_accounts sa ON sa.id = sc.social_account_id"
                  " WHERE sc.content_id = _ROW_.id AND sc.status IN ('scheduled', 'publishing', 'failed')"
-                 " AND sa.customer_id IS NOT _REQ_.customer_id))"),
+                 " AND sa.customer_id IS NOT _REQ_.customer_id))"
+                 " AND (_REQ_.campaign_id IS NULL OR EXISTS(SELECT 1 FROM campaigns c"
+                 " WHERE c.id = _REQ_.campaign_id AND c.agency_id = _ROW_.agency_id"
+                 " AND NOT EXISTS(SELECT 1 FROM schedules sc JOIN social_accounts sa ON sa.id = sc.social_account_id"
+                 " WHERE sc.content_id = _ROW_.id AND sc.status IN ('scheduled', 'publishing', 'failed')"
+                 " AND sa.customer_id IS NOT c.customer_id)))"),
          delete=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}"),
     dict(name="usage_records", table="usage_records", acl=["CREATE", "READ", "UPDATE"],
          create=f"_REQ_.user = _USER_.id AND {member('_REQ_.agency_id')}",

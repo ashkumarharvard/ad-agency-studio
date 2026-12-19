@@ -148,7 +148,15 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
           'created_by': s.userId,
         });
       } else {
-        await s.api('campaigns').update(RecordId.integer(c['id']), data);
+        try {
+          await s.api('campaigns').update(RecordId.integer(c['id']), data);
+        } on HttpException catch (e) {
+          if (e.status != 403 || customerId == c['customer_id']) rethrow;
+          throw Exception(
+            "This campaign has posts queued on its customer's accounts. "
+            'Cancel or reschedule them before moving it to another customer.',
+          );
+        }
       }
     }, success: 'Campaign saved');
     if (saved) _reload();

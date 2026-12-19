@@ -197,9 +197,13 @@ s, row = call("GET", f"/api/records/v1/feedback/{fb}", None, admin)
 expect("admin reads feedback with server-set author and date", 200 if s == 200 and row["author_email"] == "artist@example.com"
        and row["author_name"] != "Fake" and row["created"] < 9999999999 else 500, True)
 
-call("PATCH", f"/api/records/v1/campaigns/{camp}", {"customer_id": int(cust2)}, mgr)
-expect("moving a campaign moves its content", 200 if call("GET", f"/api/records/v1/contents/{content}", None, mgr)[1]["customer_id"] == int(cust2) else 500, True)
-call("PATCH", f"/api/records/v1/campaigns/{camp}", {"customer_id": int(cust)}, mgr)
+s, campm = create("campaigns", {"agency_id": int(agency), "customer_id": int(cust), "name": "Mover", "objective": "o", "created_by": mgr["sub"]}, mgr)
+s, cm = create("contents", {"agency_id": int(agency), "campaign_id": int(campm), "customer_id": int(cust), "user": mgr["sub"], "kind": "image", "model": "m", "prompt": "p", "file": {"filename": "m.png", "content_type": "image/png", "data": base64.b64encode(b"\x89PNG fake").decode()}}, mgr)
+expect("unqueued campaign moves customer", call("PATCH", f"/api/records/v1/campaigns/{campm}", {"customer_id": int(cust2)}, mgr)[0], True)
+expect("moving a campaign moves its content", 200 if call("GET", f"/api/records/v1/contents/{cm}", None, mgr)[1]["customer_id"] == int(cust2) else 500, True)
+s, sm = create("schedules", {"agency_id": int(agency), "content_id": int(cm), "social_account_id": int(social2), "scheduled_at": 1900000000, "created_by": mgr["sub"]}, mgr)
+expect("campaign with queued posts keeps its customer", call("PATCH", f"/api/records/v1/campaigns/{campm}", {"customer_id": int(cust)}, mgr)[0], False)
+expect("content with queued posts keeps its campaign's customer", call("PATCH", f"/api/records/v1/contents/{cm}", {"campaign_id": int(camp)}, mgr)[0], False)
 
 if "--handlers" in sys.argv:
     import handler_checks
