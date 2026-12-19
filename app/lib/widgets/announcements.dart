@@ -56,7 +56,14 @@ class _AnnouncementsButtonState extends State<AnnouncementsButton> {
     try {
       await showDialog<void>(
         context: context,
-        builder: (_) => const AnnouncementsDialog(),
+        // The button sits in the app bar, whose light icon theme the dialog
+        // would otherwise inherit.
+        builder: (ctx) => IconTheme(
+          data: IconThemeData(
+            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+          ),
+          child: const AnnouncementsDialog(),
+        ),
       );
     } finally {
       _dialogOpen = false;
