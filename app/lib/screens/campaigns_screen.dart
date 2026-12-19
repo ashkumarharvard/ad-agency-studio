@@ -20,88 +20,152 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
       s.listAll('campaigns', filters: s.agencyFilter(), order: ['-created']),
       s.listAll('campaign_artists', filters: s.agencyFilter()),
       s.listAll('members', filters: s.agencyFilter(), order: ['email']),
+      s.listAll('customers_view', filters: s.agencyFilter(), order: ['name']),
     ]);
   }
 
   void _reload() => setState(() => _f = _load());
 
-  Future<void> _edit([Rec? c]) async {
+  Future<void> _edit(List<Rec> customers, [Rec? c]) async {
+    if (!mounted) return;
     final s = AppScope.read(context);
+    if (customers.isEmpty) {
+      showError(context, 'Add a customer under Customers first.');
+      return;
+    }
+    int customerId = c?['customer_id'] ?? customers.first['id'];
     final name = TextEditingController(text: c?['name'] ?? '');
     final objective = TextEditingController(text: c?['objective'] ?? '');
+    final brief = {
+      for (final k in _briefFields.keys)
+        k: TextEditingController(text: '${c?[k] ?? ''}'),
+    };
     var status = '${c?['status'] ?? 'active'}';
     int? start = c?['start_date'];
     int? end = c?['end_date'];
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
-        Future<void> pick(bool isStart) async {
-          final d = await showDatePicker(
-            context: ctx,
-            firstDate: DateTime(2020),
-            lastDate: DateTime(2035),
-            initialDate: DateTime.now(),
-          );
-          if (d != null) set(() => isStart ? start = toEpoch(d) : end = toEpoch(d));
-        }
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) {
+          Future<void> pick(bool isStart) async {
+            final d = await showDatePicker(
+              context: ctx,
+              firstDate: DateTime(2020),
+              lastDate: DateTime(2035),
+              initialDate: DateTime.now(),
+            );
+            if (d != null) {
+              set(() => isStart ? start = toEpoch(d) : end = toEpoch(d));
+            }
+          }
 
-        return AlertDialog(
-          title: Text(c == null ? 'New campaign' : 'Edit campaign'),
-          content: SizedBox(
-            width: 520,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'Campaign name')),
-              const SizedBox(height: 8),
-              TextField(
-                controller: objective,
-                minLines: 3,
-                maxLines: 6,
-                decoration: const InputDecoration(
-                  labelText: 'Objective',
-                  helperText:
-                      'Added as context to every generation in this campaign',
-                  border: OutlineInputBorder(),
+          return AlertDialog(
+            title: Text(c == null ? 'New campaign' : 'Edit campaign'),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<int>(
+                      initialValue: customerId,
+                      decoration: const InputDecoration(labelText: 'Customer'),
+                      items: [
+                        for (final cu in customers)
+                          DropdownMenuItem(
+                            value: cu['id'] as int,
+                            child: Text('${cu['name']}'),
+                          ),
+                      ],
+                      onChanged: (v) => set(() => customerId = v!),
+                    ),
+                    TextField(
+                      controller: name,
+                      decoration: const InputDecoration(
+                        labelText: 'Campaign name',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: objective,
+                      minLines: 3,
+                      maxLines: 6,
+                      decoration: const InputDecoration(
+                        labelText: 'Objective',
+                        helperText: 'Added as context to every generation in this campaign',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Creative brief (optional)'),
+                      subtitle: const Text(
+                        'Also added to every generation in this campaign',
+                      ),
+                      initiallyExpanded: brief.values.any(
+                        (t) => t.text.isNotEmpty,
+                      ),
+                      children: [
+                        for (final MapEntry(key: k, value: (label, hint))
+                            in _briefFields.entries)
+                          TextField(
+                            controller: brief[k],
+                            maxLines: null,
+                            decoration: InputDecoration(
+                              labelText: label,
+                              hintText: hint,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: status,
+                      decoration: const InputDecoration(labelText: 'Status'),
+                      items: [
+                        for (final v in ['draft', 'active', 'completed'])
+                          DropdownMenuItem(value: v, child: Text(v)),
+                      ],
+                      onChanged: (v) => set(() => status = v!),
+                    ),
+                    Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => pick(true),
+                          icon: const Icon(Icons.event),
+                          label: Text('Start: ${fmtDate(start)}'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => pick(false),
+                          icon: const Icon(Icons.event),
+                          label: Text('End: ${fmtDate(end)}'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: status,
-                decoration: const InputDecoration(labelText: 'Status'),
-                items: [
-                  for (final v in ['draft', 'active', 'completed'])
-                    DropdownMenuItem(value: v, child: Text(v)),
-                ],
-                onChanged: (v) => set(() => status = v!),
-              ),
-              Row(children: [
-                TextButton.icon(
-                    onPressed: () => pick(true),
-                    icon: const Icon(Icons.event),
-                    label: Text('Start: ${fmtDate(start)}')),
-                TextButton.icon(
-                    onPressed: () => pick(false),
-                    icon: const Icon(Icons.event),
-                    label: Text('End: ${fmtDate(end)}')),
-              ]),
-            ]),
-          ),
-          actions: [
-            TextButton(
+            ),
+            actions: [
+              TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
-            FilledButton(
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Save')),
-          ],
-        );
-      }),
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
     );
     if (ok != true || !mounted) return;
     final data = {
+      'customer_id': customerId,
       'name': name.text.trim(),
       'objective': objective.text.trim(),
+      for (final MapEntry(key: k, value: t) in brief.entries) k: t.text.trim(),
       'status': status,
       'start_date': start,
       'end_date': end,
@@ -114,7 +178,15 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
           'created_by': s.userId,
         });
       } else {
-        await s.api('campaigns').update(RecordId.integer(c['id']), data);
+        try {
+          await s.api('campaigns').update(RecordId.integer(c['id']), data);
+        } on HttpException catch (e) {
+          if (e.status != 403 || customerId == c['customer_id']) rethrow;
+          throw Exception(
+            "This campaign has posts queued on its customer's accounts. "
+            'Cancel or reschedule them before moving it to another customer.',
+          );
+        }
       }
     }, success: 'Campaign saved');
     if (saved) _reload();
@@ -124,10 +196,11 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
     final s = AppScope.read(context);
     List<Rec> artists;
     try {
-      artists = (await s.listAll('members',
-              filters: s.agencyFilter(), order: ['email']))
-          .where((m) => m['role'] == 'artist')
-          .toList();
+      artists = (await s.listAll(
+        'members',
+        filters: s.agencyFilter(),
+        order: ['email'],
+      )).where((m) => m['role'] == 'artist').toList();
     } catch (e) {
       if (mounted) showError(context, e);
       return;
@@ -143,25 +216,34 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
           content: SizedBox(
             width: 420,
             child: artists.isEmpty
-                ? const Text('No artists in this agency yet. Invite them from Team.')
-                : Column(mainAxisSize: MainAxisSize.min, children: [
-                    for (final a in artists)
-                      CheckboxListTile(
-                        value: selected.contains(a['user']),
-                        title: Text('${a['email']}'),
-                        onChanged: (v) => set(() => v!
-                            ? selected.add(a['user'])
-                            : selected.remove(a['user'])),
-                      ),
-                  ]),
+                ? const Text(
+                    'No artists in this agency yet. Invite them from Team.',
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final a in artists)
+                        CheckboxListTile(
+                          value: selected.contains(a['user']),
+                          title: Text('${a['email']}'),
+                          onChanged: (v) => set(
+                            () => v!
+                                ? selected.add(a['user'])
+                                : selected.remove(a['user']),
+                          ),
+                        ),
+                    ],
+                  ),
           ),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel')),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Save')),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save'),
+            ),
           ],
         ),
       ),
@@ -169,8 +251,11 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
     if (ok != true || !mounted) return;
     final saved = await guard(context, () async {
       for (final u in selected.difference(initial)) {
-        await s.api('campaign_artists').create(
-            {'agency_id': s.agencyId, 'campaign_id': c['id'], 'user': u});
+        await s.api('campaign_artists').create({
+          'agency_id': s.agencyId,
+          'campaign_id': c['id'],
+          'user': u,
+        });
       }
       for (final a in assigned.where((a) => !selected.contains(a['user']))) {
         await s.api('campaign_artists').delete(RecordId.integer(a['id']));
@@ -187,7 +272,7 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
       actions: [
         if (s.isManager)
           FilledButton.icon(
-            onPressed: () => _edit(),
+            onPressed: () async => _edit((await _f)[3]),
             icon: const Icon(Icons.add),
             label: const Text('New campaign'),
           ),
@@ -199,91 +284,124 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
           final campaigns = d[0];
           final links = d[1];
           final members = d[2];
+          final customers = d[3];
+          String customerOf(Rec c) =>
+              '${customers.where((x) => x['id'] == c['customer_id']).firstOrNull?['name'] ?? 'No customer'}';
           String emailOf(String user) =>
               '${members.where((m) => m['user'] == user).firstOrNull?['email'] ?? 'unknown'}';
           if (campaigns.isEmpty) {
             return Center(
-                child: Text(s.isManager
+              child: Text(
+                s.isManager
                     ? 'No campaigns yet. Create one to give generations context.'
-                    : 'No campaigns yet.'));
+                    : 'No campaigns yet.',
+              ),
+            );
           }
-          return ListView(padding: const EdgeInsets.all(16), children: [
-            for (final c in campaigns)
-              Builder(builder: (context) {
-                final assigned =
-                    links.where((l) => l['campaign_id'] == c['id']).toList();
-                final mine = assigned.any((a) => a['user'] == s.userId);
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(children: [
-                          Expanded(
-                            child: Text(c['name'],
-                                style: Theme.of(context).textTheme.titleMedium),
-                          ),
-                          if (!s.isManager && mine)
-                            const Padding(
-                              padding: EdgeInsets.only(right: 8),
-                              child: Chip(label: Text('Assigned to you')),
-                            ),
-                          StatusChip('${c['status']}'),
-                          if (s.isManager) ...[
-                            IconButton(
-                                tooltip: 'Edit campaign',
-                                onPressed: () => _edit(c),
-                                icon: const Icon(Icons.edit_outlined)),
-                            IconButton(
-                                tooltip: 'Delete campaign',
-                                onPressed: () async {
-                                  if (!await confirm(context,
-                                      'Delete campaign ${c['name']}?')) {
-                                    return;
-                                  }
-                                  if (!context.mounted) return;
-                                  if (await guard(
-                                      context,
-                                      () => s.api('campaigns').delete(
-                                          RecordId.integer(c['id'])))) {
-                                    _reload();
-                                  }
-                                },
-                                icon: const Icon(Icons.delete_outline)),
-                          ],
-                        ]),
-                        Text(
-                            '${fmtDate(c['start_date'])} → ${fmtDate(c['end_date'])}',
-                            style: Theme.of(context).textTheme.bodySmall),
-                        const SizedBox(height: 8),
-                        Text('Objective: ${c['objective']}'),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              for (final c in campaigns)
+                Builder(
+                  builder: (context) {
+                    final assigned = links
+                        .where((l) => l['campaign_id'] == c['id'])
+                        .toList();
+                    final mine = assigned.any((a) => a['user'] == s.userId);
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Artists:'),
-                            if (assigned.isEmpty) const Text('none'),
-                            for (final a in assigned)
-                              Chip(label: Text(emailOf(a['user']))),
-                            if (s.isManager)
-                              TextButton.icon(
-                                onPressed: () => _assign(c, assigned),
-                                icon: const Icon(Icons.group_add_outlined),
-                                label: const Text('Assign artists'),
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    c['name'],
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
+                                ),
+                                if (!s.isManager && mine)
+                                  const Padding(
+                                    padding: EdgeInsets.only(right: 8),
+                                    child: Chip(label: Text('Assigned to you')),
+                                  ),
+                                StatusChip('${c['status']}'),
+                                if (s.isManager) ...[
+                                  IconButton(
+                                    tooltip: 'Edit campaign',
+                                    onPressed: () => _edit(customers, c),
+                                    icon: const Icon(Icons.edit_outlined),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Delete campaign',
+                                    onPressed: () async {
+                                      if (!await confirm(
+                                        context,
+                                        'Delete campaign ${c['name']}?',
+                                      )) {
+                                        return;
+                                      }
+                                      if (!context.mounted) return;
+                                      if (await guard(
+                                        context,
+                                        () => s
+                                            .api('campaigns')
+                                            .delete(RecordId.integer(c['id'])),
+                                      )) {
+                                        _reload();
+                                      }
+                                    },
+                                    icon: const Icon(Icons.delete_outline),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            Text(
+                              '${customerOf(c)} · ${fmtDate(c['start_date'])} → ${fmtDate(c['end_date'])}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 8),
+                            Text('Objective: ${c['objective']}'),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                const Text('Artists:'),
+                                if (assigned.isEmpty) const Text('none'),
+                                for (final a in assigned)
+                                  Chip(label: Text(emailOf(a['user']))),
+                                if (s.isManager)
+                                  TextButton.icon(
+                                    onPressed: () => _assign(c, assigned),
+                                    icon: const Icon(Icons.group_add_outlined),
+                                    label: const Text('Assign artists'),
+                                  ),
+                              ],
+                            ),
                           ],
                         ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-          ]);
+                      ),
+                    );
+                  },
+                ),
+            ],
+          );
         },
       ),
     );
   }
 }
+
+const _briefFields = {
+  'audience': ('Target audience', 'e.g. Busy parents aged 30-45 in the US'),
+  'tone': ('Tone of voice', 'e.g. Warm, playful, confident'),
+  'key_message': ('Key message', 'e.g. Fresh meals in 15 minutes'),
+  'call_to_action': ('Call to action', 'e.g. Order today at example.com'),
+  'avoid': ('Avoid', 'Words, claims or imagery not to use'),
+};

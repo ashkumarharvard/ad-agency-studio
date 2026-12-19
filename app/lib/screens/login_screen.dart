@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import '../theme/brand.dart';
 import '../widgets/common.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -25,8 +26,10 @@ class _LoginScreenState extends State<LoginScreen> {
       if (_register) {
         await state.register(_email.text, _password.text);
         if (!mounted) return;
-        showInfo(context,
-            'Account created. Verify your email, then sign in to accept your invitation.');
+        showInfo(
+          context,
+          'Account created. Verify your email, then sign in to accept your invitation.',
+        );
         setState(() => _register = false);
       } else {
         await state.login(_email.text, _password.text);
@@ -49,6 +52,7 @@ class _LoginScreenState extends State<LoginScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: Card(
+              color: Brand.cream,
               child: Padding(
                 padding: const EdgeInsets.all(32),
                 child: Form(
@@ -56,24 +60,32 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(Icons.auto_awesome,
-                          size: 48, color: theme.colorScheme.primary),
+                      Image.asset(
+                        Brand.logo,
+                        height: 180,
+                        semanticLabel: 'Generative AI Fast Media logo',
+                      ),
                       const SizedBox(height: 12),
-                      Text('Ad Agency Studio',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineSmall),
+                      Text(
+                        'Ad Agency Studio',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineSmall,
+                      ),
                       const SizedBox(height: 4),
                       Text(
-                          _register
-                              ? 'Create an account for your invitation email'
-                              : 'Sign in to your agency workspace',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium),
+                        _register
+                            ? 'Create an account for your invitation email'
+                            : 'Sign in to your agency workspace',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium,
+                      ),
                       const SizedBox(height: 24),
                       TextFormField(
                         controller: _email,
                         decoration: const InputDecoration(
-                            labelText: 'Email', border: OutlineInputBorder()),
+                          labelText: 'Email',
+                          border: OutlineInputBorder(),
+                        ),
                         keyboardType: TextInputType.emailAddress,
                         validator: (v) => v != null && v.contains('@')
                             ? null
@@ -84,8 +96,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _password,
                         obscureText: true,
                         decoration: const InputDecoration(
-                            labelText: 'Password',
-                            border: OutlineInputBorder()),
+                          labelText: 'Password',
+                          border: OutlineInputBorder(),
+                        ),
                         validator: (v) => v != null && v.length >= 8
                             ? null
                             : 'At least 8 characters',
@@ -101,9 +114,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       TextButton(
                         onPressed: () => setState(() => _register = !_register),
-                        child: Text(_register
-                            ? 'Already have an account? Sign in'
-                            : 'Invited? Create an account'),
+                        child: Text(
+                          _register
+                              ? 'Already have an account? Sign in'
+                              : 'Invited? Create an account',
+                        ),
                       ),
                     ],
                   ),

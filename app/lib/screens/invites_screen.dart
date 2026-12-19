@@ -22,22 +22,29 @@ class InvitesScreen extends StatelessWidget {
                 ),
               ),
             )
-          : ListView(padding: const EdgeInsets.all(16), children: [
-              for (final i in s.pendingInvites)
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.mail_outline),
-                    title: Text(
-                        'Join agency #${i['agency_id']} as ${i['role']}'),
-                    subtitle: Text('Invited ${fmtDateTime(i['created'])}'),
-                    trailing: FilledButton(
-                      onPressed: () => guard(context, () => s.acceptInvite(i),
-                          success: 'Invitation accepted'),
-                      child: const Text('Accept'),
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                for (final i in s.pendingInvites)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.mail_outline),
+                      title: Text(
+                        'Join agency #${i['agency_id']} as ${i['role']}',
+                      ),
+                      subtitle: Text('Invited ${fmtDateTime(i['created'])}'),
+                      trailing: FilledButton(
+                        onPressed: () => guard(
+                          context,
+                          () => s.acceptInvite(i),
+                          success: 'Invitation accepted',
+                        ),
+                        child: const Text('Accept'),
+                      ),
                     ),
                   ),
-                ),
-            ]),
+              ],
+            ),
     );
   }
 }

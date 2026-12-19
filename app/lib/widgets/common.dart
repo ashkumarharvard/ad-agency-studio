@@ -2,9 +2,13 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trailbase/trailbase.dart';
 
+import '../state/app_state.dart';
+import 'adaptive.dart';
+
 String money(num v) => NumberFormat.currency(
-        symbol: '\$', decimalDigits: v != 0 && v.abs() < 1 ? 4 : 2)
-    .format(v);
+  symbol: '\$',
+  decimalDigits: v != 0 && v.abs() < 1 ? 4 : 2,
+).format(v);
 
 String tokens(num v) => NumberFormat.decimalPattern().format(v);
 
@@ -29,10 +33,12 @@ String errorText(Object e) {
 }
 
 void showError(BuildContext context, Object e) {
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-    content: Text(errorText(e)),
-    backgroundColor: Theme.of(context).colorScheme.error,
-  ));
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(errorText(e)),
+      backgroundColor: Theme.of(context).colorScheme.error,
+    ),
+  );
 }
 
 void showInfo(BuildContext context, String msg) {
@@ -40,8 +46,11 @@ void showInfo(BuildContext context, String msg) {
 }
 
 /// Runs [action], reporting errors in a snackbar. Returns true on success.
-Future<bool> guard(BuildContext context, Future<void> Function() action,
-    {String? success}) async {
+Future<bool> guard(
+  BuildContext context,
+  Future<void> Function() action, {
+  String? success,
+}) async {
   try {
     await action();
     if (success != null && context.mounted) showInfo(context, success);
@@ -57,8 +66,12 @@ class FutureView<T> extends StatelessWidget {
   final Widget Function(BuildContext, T) builder;
   final VoidCallback? onRetry;
 
-  const FutureView(
-      {super.key, required this.future, required this.builder, this.onRetry});
+  const FutureView({
+    super.key,
+    required this.future,
+    required this.builder,
+    this.onRetry,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -67,11 +80,14 @@ class FutureView<T> extends StatelessWidget {
       builder: (context, snap) {
         if (snap.hasError) {
           return Center(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(errorText(snap.error!)),
-              if (onRetry != null)
-                TextButton(onPressed: onRetry, child: const Text('Retry')),
-            ]),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(errorText(snap.error!)),
+                if (onRetry != null)
+                  TextButton(onPressed: onRetry, child: const Text('Retry')),
+              ],
+            ),
           );
         }
         if (!snap.hasData) {
@@ -99,21 +115,54 @@ class PageScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final size = WindowSize.of(context);
+    // Compact windows show the page title in the top app bar instead.
+    final header = size.isCompact
+        ? (actions.isEmpty
+              ? null
+              : Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: actions,
+                  ),
+                ))
+        : Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            runSpacing: 8,
+            children: [
+              Text(title, style: Theme.of(context).textTheme.headlineSmall),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: actions,
+              ),
+            ],
+          );
     return Scaffold(
       floatingActionButton: floating,
-      body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-          child: Row(children: [
-            Expanded(
-              child: Text(title,
-                  style: Theme.of(context).textTheme.headlineSmall),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (header != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                size.margin,
+                size.isCompact ? 12 : 20,
+                size.margin,
+                8,
+              ),
+              child: header,
             ),
-            ...actions,
-          ]),
-        ),
-        Expanded(child: child),
-      ]),
+          Expanded(child: child),
+        ],
+      ),
     );
   }
 }
@@ -123,22 +172,32 @@ class StatCard extends StatelessWidget {
   final String value;
   final IconData icon;
 
-  const StatCard(
-      {super.key, required this.label, required this.value, required this.icon});
+  const StatCard({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 12),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: Theme.of(context).textTheme.labelMedium),
-            Text(value, style: Theme.of(context).textTheme.titleLarge),
-          ]),
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: Theme.of(context).textTheme.labelMedium),
+                Text(value, style: Theme.of(context).textTheme.titleLarge),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -152,16 +211,30 @@ class StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final color = switch (label) {
-      'active' || 'posted' || 'paid' || 'completed' => Colors.green,
-      'failed' || 'past_due' || 'cancelled' => cs.error,
-      'pending' || 'scheduled' || 'trial' => Colors.orange,
+      'active' ||
+      'posted' ||
+      'paid' ||
+      'completed' ||
+      'succeeded' ||
+      'verified' => Colors.green.shade700,
+      'failed' ||
+      'past_due' ||
+      'cancelled' ||
+      'rejected' ||
+      'interrupted' => cs.error,
+      'pending' ||
+      'scheduled' ||
+      'trial' ||
+      'started' ||
+      'cancelling' ||
+      'awaiting approval' => Colors.orange.shade800,
       _ => cs.outline,
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(2),
         border: Border.all(color: color.withValues(alpha: 0.5)),
       ),
       child: Text(label, style: TextStyle(color: color, fontSize: 12)),
@@ -176,11 +249,13 @@ Future<bool> confirm(BuildContext context, String message) async {
       content: Text(message),
       actions: [
         TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Cancel')),
+          onPressed: () => Navigator.pop(c, false),
+          child: const Text('Cancel'),
+        ),
         FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Confirm')),
+          onPressed: () => Navigator.pop(c, true),
+          child: const Text('Confirm'),
+        ),
       ],
     ),
   );
@@ -198,3 +273,35 @@ const platformIcons = {
   'instagram': Icons.camera_alt_outlined,
   'tiktok': Icons.music_note,
 };
+
+/// Text copied from the library so a content item can be pasted elsewhere, e.g. when scheduling.
+String contentRef(Rec c) => 'Content #${c['id']}: ${c['prompt'] ?? ''}';
+
+/// Content items matching pasted or typed text: a "#12" reference, or words from the prompt or text.
+List<Rec> matchContent(List<Rec> contents, String input) {
+  final q = input.trim().toLowerCase();
+  if (q.isEmpty) return const [];
+  // Only a copied "Content #12…" or a bare "#12" is a reference; "#1 reason to switch" is text.
+  final ref = RegExp(r'^content\s*#\s*(\d+)\s*(?::|$)|^#\s*(\d+)$')
+      .firstMatch(q);
+  if (ref != null) {
+    final id = int.parse(ref.group(1) ?? ref.group(2)!);
+    return contents.where((c) => c['id'] == id).toList();
+  }
+  // Whitespace is ignored because single-line fields drop the line breaks of pasted text.
+  String squash(Object? v) =>
+      '${v ?? ''}'.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+  final needle = squash(q);
+  return contents.where((c) {
+    final text = squash(c['text_output']);
+    final hay = '${squash(c['prompt'])}\n$text';
+    return hay.contains(needle) || (text.isNotEmpty && needle.contains(text));
+  }).toList();
+}
+
+/// "Name · email · phone" from a record's optional contact_* fields; empty when none are set.
+String contactSummary(Rec? r) => [
+  r?['contact_name'],
+  r?['contact_email'],
+  r?['contact_phone'],
+].where((v) => v != null && '$v'.isNotEmpty).join(' · ');
