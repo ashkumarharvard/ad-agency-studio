@@ -1,16 +1,22 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-/// Desktop: media players need a file, so the bytes go to a temp file.
+Directory? _mediaDir;
+var _mediaSeq = 0;
+
+/// Desktop: media players need a file. Each call writes a new file in a private (0700) temp
+/// directory; [releaseObjectUrl] deletes it.
 String? bytesToObjectUrl(Uint8List bytes, String mime) {
-  final ext = mime.split('/').last;
-  final f = File(
-    '${Directory.systemTemp.path}/ad_agency_${Object.hashAll(bytes.take(4096))}_${bytes.length}.$ext',
-  );
-  if (!f.existsSync() || f.lengthSync() != bytes.length) {
-    f.writeAsBytesSync(bytes, flush: true);
-  }
+  final dir = _mediaDir ??= Directory.systemTemp.createTempSync('ad_agency_');
+  final f = File('${dir.path}/${_mediaSeq++}.${mime.split('/').last}');
+  f.writeAsBytesSync(bytes, flush: true);
   return f.uri.toString();
+}
+
+void releaseObjectUrl(String url) {
+  try {
+    File.fromUri(Uri.parse(url)).deleteSync();
+  } catch (_) {}
 }
 
 /// Saves into ~/Downloads (or the home directory) and returns the path.

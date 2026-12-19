@@ -85,12 +85,13 @@ class BytesVideo extends StatefulWidget {
 
 class _BytesVideoState extends State<BytesVideo> {
   VideoPlayerController? _controller;
+  String? _url;
   Object? _error;
 
   @override
   void initState() {
     super.initState();
-    final url = bytesToObjectUrl(widget.bytes, widget.mime);
+    final url = _url = bytesToObjectUrl(widget.bytes, widget.mime);
     if (url == null) {
       _error = 'Video playback is not supported on this platform';
       return;
@@ -107,7 +108,9 @@ class _BytesVideoState extends State<BytesVideo> {
 
   @override
   void dispose() {
-    _controller?.dispose();
+    _controller?.dispose().whenComplete(() {
+      if (_url != null) releaseObjectUrl(_url!);
+    });
     super.dispose();
   }
 

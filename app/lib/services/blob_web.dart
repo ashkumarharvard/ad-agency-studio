@@ -8,6 +8,8 @@ String? bytesToObjectUrl(Uint8List bytes, String mime) =>
       web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: mime)),
     );
 
+void releaseObjectUrl(String url) => web.URL.revokeObjectURL(url);
+
 Future<String?> downloadBytes(
   Uint8List bytes,
   String filename,
