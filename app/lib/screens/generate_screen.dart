@@ -49,9 +49,12 @@ class _GenerateScreenState extends State<GenerateScreen> {
   /// Video jobs of this user that finished (or may finish) without being saved.
   List<Rec> _resumable = [];
 
+  late final AppState _app;
+
   @override
   void initState() {
     super.initState();
+    _app = AppScope.read(context);
     _loadCampaigns();
     _loadResumable();
     _selectKind(_kind);
@@ -89,7 +92,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
 
   /// Writes to the usage row, retrying briefly so a network blip does not lose the cost.
   Future<bool> _updateUsage(int id, Map<String, dynamic> data) async {
-    final s = AppScope.read(context);
+    // Runs after awaits that may outlive this screen; billed costs must still be written.
+    final s = _app;
     for (var attempt = 0; attempt < 3; attempt++) {
       try {
         await s.api('usage_records').update(RecordId.integer(id), data);
@@ -103,12 +107,10 @@ class _GenerateScreenState extends State<GenerateScreen> {
 
   Future<void> _recordUsage(int id, Usage u) async {
     var ok = await _updateUsage(id, {...u.toRecord(), 'status': 'succeeded'});
-    if (!ok && mounted) {
+    if (!ok) {
       // The server may have finished the row already (e.g. a resumed video job).
       try {
-        final r = await AppScope.read(
-          context,
-        ).api('usage_records').read(RecordId.integer(id));
+        final r = await _app.api('usage_records').read(RecordId.integer(id));
         ok = r['status'] != 'started';
       } catch (_) {}
     }
@@ -220,9 +222,12 @@ class _GenerateScreenState extends State<GenerateScreen> {
       showError(context, 'Choose the customer this content is for.');
       return;
     }
+    // Fixed before the await, so the key's customer is the one the cost is recorded for.
+    final customerId = _customerId!;
+    final c = _campaign;
     final OpenRouterService? or;
     try {
-      or = await s.openRouterFor(_customerId!);
+      or = await s.openRouterFor(customerId);
     } catch (e) {
       if (mounted) showError(context, e);
       return;
@@ -232,7 +237,6 @@ class _GenerateScreenState extends State<GenerateScreen> {
       return;
     }
     if (!mounted) return;
-    final c = _campaign;
     final context0 = c == null
         ? null
         : 'You are creating advertising content for the campaign "${c['name']}".\n'
@@ -253,7 +257,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
       usageId = recordIdInt(
         await s.api('usage_records').create({
           'agency_id': s.agencyId,
-          'customer_id': _customerId,
+          'customer_id': customerId,
           'campaign_id': c?['id'],
           'user': s.userId,
           'user_email': s.email,
@@ -312,7 +316,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
       final record = <String, dynamic>{
         'agency_id': s.agencyId,
         'campaign_id': c?['id'],
-        'customer_id': _customerId,
+        'customer_id': customerId,
         'user': s.userId,
         'author_email': s.email,
         'kind': _kind.name,
