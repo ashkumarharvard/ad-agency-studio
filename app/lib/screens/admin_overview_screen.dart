@@ -52,6 +52,25 @@ class _Data {
     for (final c in campaigns) c['id'] as int: '${c['name']}',
   };
 
+  /// Customers of an agency, plus a "No customer" entry (id -1) when the agency
+  /// has content or usage without a customer, e.g. after a customer was deleted.
+  List<Rec> customersFor(int agency) => [
+    ...customersOf(agency),
+    if ([
+      ...contents,
+      ...usage,
+    ].any((r) => r['agency_id'] == agency && r['customer_id'] == null))
+      {'id': -1, 'agency_id': agency, 'name': 'No customer'},
+  ];
+
+  bool _of(Rec row, Rec customer) =>
+      row['agency_id'] == customer['agency_id'] &&
+      row['customer_id'] == (customer['id'] == -1 ? null : customer['id']);
+  List<Rec> contentsFor(Rec customer) =>
+      contents.where((r) => _of(r, customer)).toList();
+  List<Rec> usageFor(Rec customer) =>
+      usage.where((r) => _of(r, customer)).toList();
+
   List<Rec> customersOf(int agency) =>
       customers.where((c) => c['agency_id'] == agency).toList();
   List<Rec> contentsOf({int? agency, int? customer}) => contents
@@ -160,7 +179,7 @@ class _AdminOverviewScreenState extends State<AdminOverviewScreen> {
     final customer = agency == null
         ? null
         : d
-              .customersOf(agency['id'])
+              .customersFor(agency['id'])
               .where((c) => c['id'] == _customerId)
               .firstOrNull;
 
@@ -461,7 +480,7 @@ class _AgencyPane extends StatelessWidget {
     final a = agency;
     final theme = Theme.of(context);
     final month = _monthStart();
-    final customers = d.customersOf(a['id']);
+    final customers = d.customersFor(a['id']);
     final members = d.members.where((m) => m['agency_id'] == a['id']).toList()
       ..sort((x, y) => '${x['role']}'.compareTo('${y['role']}'));
     final payments = d.payments.where((p) => p['agency_id'] == a['id']);
@@ -519,9 +538,9 @@ class _AgencyPane extends StatelessWidget {
                                 leading: const Icon(Icons.storefront_outlined),
                                 title: Text('${c['name']}'),
                                 subtitle: Text(
-                                  '${d.contentsOf(customer: c['id']).length} items · '
+                                  '${d.contentsFor(c).length} items · '
                                   '${d.campaigns.where((x) => x['customer_id'] == c['id']).length} campaigns\n'
-                                  'App ${money(_sum(d.usageOf(customer: c['id']), since: month))}'
+                                  'App ${money(_sum(d.usageFor(c), since: month))}'
                                   ' · OpenRouter ${c['openrouter_usage_month'] == null ? '–' : money(c['openrouter_usage_month'])}'
                                   ' this month',
                                 ),
@@ -671,7 +690,7 @@ class _CustomerPaneState extends State<_CustomerPane> {
 
   Widget _content(BuildContext context, _Data d, Rec c) {
     final items = d
-        .contentsOf(customer: c['id'])
+        .contentsFor(c)
         .where((x) => _kind == null || x['kind'] == _kind)
         .toList();
     return Column(
@@ -829,7 +848,7 @@ class _CostsTab extends StatelessWidget {
     final d = data;
     final c = customer;
     final theme = Theme.of(context);
-    final usage = d.usageOf(customer: c['id']);
+    final usage = d.usageFor(c);
     final month = _monthStart();
     final app = _sum(usage, since: month);
     final billed = (c['openrouter_usage_month'] as num?)?.toDouble();
