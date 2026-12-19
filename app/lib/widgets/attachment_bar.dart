@@ -14,7 +14,10 @@ class Attachment {
   final String name;
   final String mime;
   final Uint8List bytes;
-  const Attachment(this.name, this.mime, this.bytes);
+
+  /// Set for Library photos, which belong to one customer.
+  final int? customerId;
+  const Attachment(this.name, this.mime, this.bytes, {this.customerId});
 
   String get dataUrl => 'data:$mime;base64,${base64Encode(bytes)}';
 }
@@ -72,72 +75,98 @@ class AttachmentBar extends StatelessWidget {
       showError(context, 'Choose the customer first.');
       return;
     }
-    final picked = await showDialog<Rec>(
+    final items = s.listAll(
+      'contents',
+      filters: [
+        ...s.agencyFilter(),
+        Filter(column: 'customer_id', value: '$customerId'),
+        Filter(column: 'kind', value: 'image'),
+      ],
+      order: ['-created'],
+    );
+    var loading = false;
+    final picked = await showDialog<Attachment>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Attach from Library'),
-        content: SizedBox(
-          width: 560,
-          height: 420,
-          child: FutureBuilder(
-            future: s.listAll(
-              'contents',
-              filters: [
-                ...s.agencyFilter(),
-                Filter(column: 'customer_id', value: '$customerId'),
-                Filter(column: 'kind', value: 'image'),
-              ],
-              order: ['-created'],
-            ),
-            builder: (ctx, snap) {
-              if (snap.hasError) return Text(errorText(snap.error!));
-              final items = snap.data;
-              if (items == null) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (items.isEmpty) {
-                return const Center(
-                  child: Text("This customer's Library has no images yet."),
-                );
-              }
-              return GridView.extent(
-                maxCrossAxisExtent: 160,
-                mainAxisSpacing: 8,
-                crossAxisSpacing: 8,
-                children: [
-                  for (final c in items)
-                    InkWell(
-                      onTap: () => Navigator.pop(ctx, c),
-                      child: Tooltip(
-                        message: '#${c['id']} ${c['prompt'] ?? ''}',
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: ContentMedia(content: c, thumbnail: true),
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('Attach from Library'),
+          content: SizedBox(
+            width: 560,
+            height: 420,
+            child: FutureBuilder(
+              future: items,
+              builder: (ctx, snap) {
+                if (snap.hasError) return Text(errorText(snap.error!));
+                final items = snap.data;
+                if (items == null) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (items.isEmpty) {
+                  return const Center(
+                    child: Text("This customer's Library has no images yet."),
+                  );
+                }
+                Future<void> pick(Rec c) async {
+                  setDialog(() => loading = true);
+                  try {
+                    final bytes = await loadContentBytes(s, c);
+                    if (!ctx.mounted) return;
+                    if (bytes.length > _maxBytes) {
+                      showError(ctx, 'Attach a photo of 10 MB or less.');
+                      setDialog(() => loading = false);
+                      return;
+                    }
+                    Navigator.pop(
+                      ctx,
+                      Attachment(
+                        'Library #${c['id']}',
+                        contentMime(c),
+                        bytes,
+                        customerId: customerId,
+                      ),
+                    );
+                  } catch (e) {
+                    if (!ctx.mounted) return;
+                    showError(ctx, e);
+                    setDialog(() => loading = false);
+                  }
+                }
+
+                if (loading) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                return GridView.extent(
+                  maxCrossAxisExtent: 160,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  children: [
+                    for (final c in items)
+                      InkWell(
+                        onTap: () => pick(c),
+                        child: Tooltip(
+                          message: '#${c['id']} ${c['prompt'] ?? ''}',
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: ContentMedia(content: c, thumbnail: true),
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: loading ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-        ],
       ),
     );
-    if (picked == null || !context.mounted) return;
-    try {
-      final bytes = await loadContentBytes(s, picked);
-      onChanged(
-        Attachment('Library #${picked['id']}', contentMime(picked), bytes),
-      );
-    } catch (e) {
-      if (context.mounted) showError(context, e);
-    }
+    if (picked != null) onChanged(picked);
   }
 
   @override
