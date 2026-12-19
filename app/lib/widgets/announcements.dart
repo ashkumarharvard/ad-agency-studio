@@ -259,82 +259,87 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
       listenable: _ann,
       builder: (context, _) {
         if (_ann.items.isEmpty) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.campaign_outlined,
-                    size: 48,
-                    color: theme.colorScheme.outline,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _ann.connected ? 'No announcements yet' : 'Connecting…',
-                    style: theme.textTheme.bodyLarge,
-                  ),
-                ],
+          return SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.campaign_outlined,
+                      size: 48,
+                      color: theme.colorScheme.outline,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _ann.connected ? 'No announcements yet' : 'Connecting…',
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                  ],
+                ),
               ),
             ),
           );
         }
-        return ListView.separated(
+        return SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          itemCount: _ann.items.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
-          itemBuilder: (context, i) {
-            final a = _ann.items[i];
-            final own = isOwnAnnouncement(a, s.email);
-            final isNew = !own && (a['created'] as int) > _seenAtOpen;
-            final meta = [
-              if (a['agency_id'] == null)
-                'Platform'
-              else if (showAgency)
-                agencyNames[a['agency_id']] ?? 'Agency',
-              own ? 'You' : '${a['author_email']}',
-              fmtDateTime(a['created'] as int?),
-            ].join(' · ');
-            return Card.outlined(
-              margin: EdgeInsets.zero,
-              color: isNew ? theme.colorScheme.secondaryContainer : null,
-              child: ListTile(
-                contentPadding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-                leading: isNew
-                    ? Badge(
-                        smallSize: 10,
-                        backgroundColor: theme.colorScheme.primary,
-                      )
-                    : null,
-                title: Text(
-                  '${a['title']}',
-                  style: theme.textTheme.titleMedium,
+          sliver: SliverList.separated(
+            itemCount: _ann.items.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, i) {
+              final a = _ann.items[i];
+              final own = isOwnAnnouncement(a, s.email);
+              final isNew = !own && (a['created'] as int) > _seenAtOpen;
+              final meta = [
+                if (a['agency_id'] == null)
+                  'Platform'
+                else if (showAgency)
+                  agencyNames[a['agency_id']] ?? 'Agency',
+                own ? 'You' : '${a['author_email']}',
+                fmtDateTime(a['created'] as int?),
+              ].join(' · ');
+              return Card.outlined(
+                margin: EdgeInsets.zero,
+                color: isNew ? theme.colorScheme.secondaryContainer : null,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+                  leading: isNew
+                      ? Badge(
+                          smallSize: 10,
+                          backgroundColor: theme.colorScheme.primary,
+                        )
+                      : null,
+                  title: Text(
+                    '${a['title']}',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if ('${a['body'] ?? ''}'.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: SelectableText('${a['body']}'),
+                        ),
+                      const SizedBox(height: 4),
+                      Text(meta, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                  trailing: own || s.isAdmin
+                      ? IconButton(
+                          tooltip: 'Delete',
+                          onPressed: _busy
+                              ? null
+                              : () => guard(context, () => _ann.delete(a)),
+                          icon: const Icon(Icons.delete_outline),
+                        )
+                      : null,
                 ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if ('${a['body'] ?? ''}'.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: SelectableText('${a['body']}'),
-                      ),
-                    const SizedBox(height: 4),
-                    Text(meta, style: theme.textTheme.bodySmall),
-                  ],
-                ),
-                trailing: own || s.isAdmin
-                    ? IconButton(
-                        tooltip: 'Delete',
-                        onPressed: _busy
-                            ? null
-                            : () => guard(context, () => _ann.delete(a)),
-                        icon: const Icon(Icons.delete_outline),
-                      )
-                    : null,
-              ),
-            );
-          },
+              );
+            },
+          ),
         );
       },
     );
@@ -343,10 +348,22 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         header,
-        ?composer,
-        if (composer != null) const Divider(height: 24),
         if (_busy) const LinearProgressIndicator(),
-        Expanded(child: list),
+        // The composer scrolls with the messages so short screens can reach both.
+        Expanded(
+          child: CustomScrollView(
+            slivers: [
+              if (composer != null)
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [composer, const Divider(height: 24)],
+                  ),
+                ),
+              list,
+            ],
+          ),
+        ),
       ],
     );
 
