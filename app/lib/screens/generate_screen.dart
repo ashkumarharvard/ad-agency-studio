@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:trailbase/trailbase.dart';
 
+import '../services/creative.dart';
 import '../services/openrouter.dart';
 import '../state/app_state.dart';
 import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
 import '../widgets/customer_picker.dart';
+import '../widgets/generation_controls.dart';
 import '../widgets/media_view.dart';
 
 class GenerateScreen extends StatefulWidget {
@@ -33,8 +35,10 @@ class _GenerateScreenState extends State<GenerateScreen> {
   int? _customerId;
   List<OpenRouterModel> _models = [];
   String? _modelError;
-  int _duration = 5;
-  String _aspect = '16:9';
+  final _settings = GenSettings();
+
+  /// Average billed cost of recent image generations, by model, for the estimate.
+  final _recentImageCost = <String, double?>{};
   bool _busy = false;
   String? _progress;
   GenerationResult? _result;
@@ -190,6 +194,52 @@ class _GenerateScreenState extends State<GenerateScreen> {
         : approved.contains(preferred)
         ? preferred!
         : (approved.firstOrNull ?? '');
+    _settings.fit(_kind, _caps);
+    _loadRecentCost();
+  }
+
+  ModelCaps get _caps =>
+      _models.where((m) => m.id == _model.text).firstOrNull?.caps ??
+      ModelCaps.none;
+
+  Rec? get _customer =>
+      _customers.where((c) => c['id'] == _customerId).firstOrNull;
+
+  String? get _brief => creativeBrief(customer: _customer, campaign: _campaign);
+
+  Future<void> _loadRecentCost() async {
+    final model = _model.text;
+    if (_kind != ContentKind.image || _recentImageCost.containsKey(model)) {
+      return;
+    }
+    _recentImageCost[model] = null;
+    try {
+      final rows = await _app
+          .api('usage_records')
+          .list(
+            pagination: Pagination(limit: 5),
+            filters: [
+              ..._app.agencyFilter(),
+              Filter(column: 'model', value: model),
+              Filter(column: 'status', value: 'succeeded'),
+            ],
+            order: ['-created'],
+          );
+      final costs = [
+        for (final r in rows.records)
+          if (((r['billed_cost'] ?? r['cost']) as num?) case final c?
+              when c > 0)
+            c.toDouble(),
+      ];
+      if (costs.isNotEmpty && mounted) {
+        setState(
+          () => _recentImageCost[model] =
+              costs.reduce((a, b) => a + b) / costs.length,
+        );
+      }
+    } catch (_) {
+      // The estimate is optional.
+    }
   }
 
   void _clearResult() {
@@ -237,12 +287,13 @@ class _GenerateScreenState extends State<GenerateScreen> {
       return;
     }
     if (!mounted) return;
-    final context0 = c == null
-        ? null
-        : 'You are creating advertising content for the campaign "${c['name']}".\n'
-              'Campaign objective: ${c['objective']}';
+    final kind = _kind;
+    final caps = _caps;
+    final settings = _settings.toJson(kind);
+    final composed = composePrompt(kind, prompt, _settings, brief: _brief);
+    final context0 = composed.system;
     final fullPrompt = context0 == null
-        ? prompt
+        ? composed.prompt
         : '$context0\n\nRequest: $prompt';
 
     setState(() {
@@ -267,8 +318,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
           'status': 'started',
           'request': jsonEncode({
             'full_prompt': fullPrompt,
-            if (_kind == ContentKind.video) 'duration': _duration,
-            if (_kind == ContentKind.video) 'aspect_ratio': _aspect,
+            'settings': settings,
           }),
         }),
       );
@@ -289,18 +339,30 @@ class _GenerateScreenState extends State<GenerateScreen> {
     String? jobId;
     if (mounted) setState(() => _progress = 'Generating…');
     try {
-      final result = switch (_kind) {
+      bool accepts(String p) => caps.params.isEmpty || caps.params.contains(p);
+      final result = switch (kind) {
         ContentKind.text => await or.generateText(
           model,
           prompt,
           system: context0,
+          temperature: accepts('temperature') ? settings['temperature'] : null,
+          maxTokens: accepts('max_tokens') ? settings['max_tokens'] : null,
+          reasoning: caps.params.contains('reasoning'),
         ),
-        ContentKind.image => await or.generateImage(model, fullPrompt),
+        ContentKind.image => await or.generateImage(
+          model,
+          composed.prompt,
+          aspectRatio: settings['aspect_ratio'],
+          resolution: settings['resolution'],
+          quality: settings['quality'],
+        ),
         ContentKind.video => await or.generateVideo(
           model,
-          fullPrompt,
-          duration: _duration,
-          aspectRatio: _aspect,
+          composed.prompt,
+          duration: settings['duration'],
+          aspectRatio: settings['aspect_ratio'],
+          resolution: settings['resolution'],
+          generateAudio: caps.audio ? settings['audio'] : null,
           onSubmitted: (id) async {
             jobId = id;
             await _updateUsage(usageId, {'job_id': id});
@@ -324,6 +386,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
         'model': model,
         'prompt': prompt,
         'full_prompt': fullPrompt,
+        'settings': jsonEncode(settings),
         'text_output': result.text,
         'usage_id': usageId,
         if (result.bytes != null)
@@ -402,8 +465,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
       _campaignId = u['campaign_id'];
       _model.text = '${u['model'] ?? ''}';
       _prompt.text = '${u['prompt'] ?? ''}';
-      if (request['duration'] case final int d) _duration = d;
-      if (request['aspect_ratio'] case final String a) _aspect = a;
+      _settings.load(request['settings'] as Map? ?? request);
       _usageId = id;
       _progress = 'Resuming video job…';
     });
@@ -428,6 +490,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
             'model': u['model'],
             'prompt': u['prompt'],
             'full_prompt': request['full_prompt'] ?? u['prompt'],
+            if (request['settings'] != null)
+              'settings': jsonEncode(request['settings']),
             'usage_id': id,
             'file': {
               'filename': 'video-${DateTime.now().millisecondsSinceEpoch}.mp4',
@@ -491,6 +555,38 @@ class _GenerateScreenState extends State<GenerateScreen> {
     final id = _usageId;
     if (mounted) setState(_clearResult);
     if (id != null) await _updateUsage(id, {'dismissed': 1});
+  }
+
+  Widget _estimate(ThemeData theme) {
+    final e = estimateCost(
+      _kind,
+      _caps,
+      _settings,
+      promptChars: _prompt.text.length + (_brief?.length ?? 0) + 200,
+      recentImageCost: _recentImageCost[_model.text],
+    );
+    final text = switch ((e, _kind)) {
+      (null, ContentKind.image) =>
+        'Estimated cost appears after the first image with this model.',
+      (null, _) => 'No price published for this model; the cost is shown after generating.',
+      ((usd: final usd, upTo: true)?, _) =>
+        'Estimated cost: up to ${money(usd)} (capped by the length setting)',
+      ((usd: final usd, upTo: false)?, ContentKind.image) =>
+        'Estimated cost: about ${money(usd)} (average of recent images with this model)',
+      ((usd: final usd, upTo: false)?, _) =>
+        'Estimated cost: about ${money(usd)}',
+    };
+    return Row(
+      children: [
+        Icon(
+          Icons.payments_outlined,
+          size: 18,
+          color: theme.colorScheme.primary,
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: theme.textTheme.bodySmall)),
+      ],
+    );
   }
 
   @override
@@ -590,19 +686,28 @@ class _GenerateScreenState extends State<GenerateScreen> {
             _campaignId = ca;
           }),
         ),
-        if (_campaign != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              'Objective added as context: ${_campaign!['objective']}',
+        if (_brief case final brief?)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            leading: const Icon(Icons.campaign_outlined),
+            title: const Text('Creative brief added to the prompt'),
+            subtitle: Text(
+              'From the customer and campaign. Edit it under Customers or Campaigns.',
               style: theme.textTheme.bodySmall,
             ),
+            expandedAlignment: Alignment.centerLeft,
+            children: [SelectableText(brief, style: theme.textTheme.bodySmall)],
           ),
         const SizedBox(height: 16),
         LayoutBuilder(
           builder: (context, c) => DropdownMenu<String>(
             controller: _model,
             width: c.maxWidth,
+            onSelected: (_) => setState(() {
+              _settings.fit(_kind, _caps);
+              _loadRecentCost();
+            }),
             enableFilter: true,
             requestFocusOnTap: true,
             menuHeight: 360,
@@ -624,42 +729,14 @@ class _GenerateScreenState extends State<GenerateScreen> {
             ],
           ),
         ),
-        if (_kind == ContentKind.video) ...[
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<int>(
-                  initialValue: _duration,
-                  decoration: const InputDecoration(
-                    labelText: 'Duration (s)',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final d in [4, 5, 6, 8, 10])
-                      DropdownMenuItem(value: d, child: Text('$d')),
-                  ],
-                  onChanged: (v) => setState(() => _duration = v!),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _aspect,
-                  decoration: const InputDecoration(
-                    labelText: 'Aspect ratio',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final a in ['16:9', '9:16', '1:1'])
-                      DropdownMenuItem(value: a, child: Text(a)),
-                  ],
-                  onChanged: (v) => setState(() => _aspect = v!),
-                ),
-              ),
-            ],
-          ),
-        ],
+        const SizedBox(height: 16),
+        GenerationControls(
+          kind: _kind,
+          caps: _caps,
+          settings: _settings,
+          enabled: !_busy,
+          onChanged: () => setState(() {}),
+        ),
         const SizedBox(height: 16),
         TextField(
           controller: _prompt,
@@ -671,7 +748,9 @@ class _GenerateScreenState extends State<GenerateScreen> {
             border: OutlineInputBorder(),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
+        _estimate(theme),
+        const SizedBox(height: 8),
         FilledButton.icon(
           onPressed: _busy ? null : _generate,
           icon: _busy

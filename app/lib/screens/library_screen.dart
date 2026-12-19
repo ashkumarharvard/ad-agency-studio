@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:trailbase/trailbase.dart';
 
 import '../services/blob.dart';
+import '../services/creative.dart';
 import '../state/app_state.dart';
 import '../widgets/adaptive.dart';
 import '../widgets/common.dart';
@@ -110,6 +111,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       c['full_prompt'],
                     ),
                   _kv('Model', c['model']),
+                  if (describeSettings(c['settings']) case final st
+                      when st.isNotEmpty)
+                    _kv('Settings', st),
                 ],
                 _kv('Customer', customerNames[c['customer_id']] ?? 'None'),
                 if (c['customer_id'] == null && canDelete)

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../config.dart';
+import 'creative.dart';
 
 enum ContentKind { text, image, video }
 
@@ -12,8 +13,14 @@ class OpenRouterModel {
   final String id;
   final String name;
   final String pricing;
+  final ModelCaps caps;
 
-  const OpenRouterModel(this.id, this.name, this.pricing);
+  const OpenRouterModel(
+    this.id,
+    this.name,
+    this.pricing, [
+    this.caps = ModelCaps.none,
+  ]);
 
   /// Keeps only admin-approved models, in approval order. Approved IDs missing
   /// from the remote catalog are still offered so generation keeps working.
@@ -134,7 +141,12 @@ class OpenRouterService {
         price =
             '\$${(p * 1e6).toStringAsFixed(2)} in / \$${(c * 1e6).toStringAsFixed(2)} out per 1M tokens';
       }
-      return OpenRouterModel('${m['id']}', '${m['name'] ?? m['id']}', price);
+      return OpenRouterModel(
+        '${m['id']}',
+        '${m['name'] ?? m['id']}',
+        price,
+        ModelCaps.fromCatalog(kind, m),
+      );
     }).toList()..sort((a, b) => a.id.compareTo(b.id));
   }
 
@@ -142,6 +154,9 @@ class OpenRouterService {
     String model,
     String prompt, {
     String? system,
+    double? temperature,
+    int? maxTokens,
+    bool reasoning = false,
   }) async {
     final resp = await _http.post(
       Uri.parse('$openRouterBase/chat/completions'),
@@ -152,6 +167,11 @@ class OpenRouterService {
           if (system != null) {'role': 'system', 'content': system},
           {'role': 'user', 'content': prompt},
         ],
+        'temperature': ?temperature,
+        // Reasoning tokens count toward max_tokens, so reasoning models get headroom and low effort.
+        if (maxTokens != null)
+          'max_tokens': reasoning ? maxTokens + 1024 : maxTokens,
+        if (reasoning) 'reasoning': {'effort': 'low'},
         'usage': {'include': true},
       }),
     );
@@ -163,7 +183,13 @@ class OpenRouterService {
     );
   }
 
-  Future<GenerationResult> generateImage(String model, String prompt) async {
+  Future<GenerationResult> generateImage(
+    String model,
+    String prompt, {
+    String? aspectRatio,
+    String? resolution,
+    String? quality,
+  }) async {
     final resp = await _http.post(
       Uri.parse('$openRouterBase/images'),
       headers: _headers,
@@ -171,6 +197,9 @@ class OpenRouterService {
         'model': model,
         'prompt': prompt,
         'response_format': 'b64_json',
+        'aspect_ratio': ?aspectRatio,
+        'resolution': ?resolution,
+        'quality': ?quality,
       }),
     );
     final body = _decode(resp);
@@ -197,6 +226,7 @@ class OpenRouterService {
     int? duration,
     String? aspectRatio,
     String? resolution,
+    bool? generateAudio,
     void Function(String status)? onProgress,
     Future<void> Function(String jobId)? onSubmitted,
     Duration pollInterval = const Duration(seconds: 10),
@@ -211,6 +241,7 @@ class OpenRouterService {
         'duration': ?duration,
         'aspect_ratio': ?aspectRatio,
         'resolution': ?resolution,
+        'generate_audio': ?generateAudio,
       }),
     );
     final job = _decode(submit);

@@ -34,6 +34,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final s = AppScope.read(context);
     final name = TextEditingController(text: c?['name'] ?? '');
     final notes = TextEditingController(text: c?['notes'] ?? '');
+    final brandGuidelines = TextEditingController(
+      text: c?['brand_guidelines'] ?? '',
+    );
     final contactName = TextEditingController(
       text: contact?['contact_name'] ?? '',
     );
@@ -74,6 +77,16 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 minLines: 2,
                 maxLines: 4,
                 decoration: const InputDecoration(labelText: 'Notes'),
+              ),
+              TextField(
+                controller: brandGuidelines,
+                minLines: 2,
+                maxLines: 5,
+                decoration: const InputDecoration(
+                  labelText: 'Brand guidelines (optional)',
+                  helperText: 'Voice, colors, products, do\'s and don\'ts. Added as context to every generation for this customer.',
+                  helperMaxLines: 3,
+                ),
               ),
               for (final (ctl, label, type) in [
                 (contactName, 'Contact name', TextInputType.name),
@@ -147,6 +160,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final data = {
       'name': name.text.trim(),
       'notes': notes.text.trim(),
+      'brand_guidelines': brandGuidelines.text.trim(),
       // Only edited contact fields are sent, so a contact that failed to load is never blanked.
       for (final (k, ctl) in [
         ('contact_name', contactName),

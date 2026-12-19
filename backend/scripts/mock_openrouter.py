@@ -24,6 +24,21 @@ def png(r, g, b, size=256):
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+LAST = {}
+# Capability and pricing fields as OpenRouter's /models, /images/models and /videos/models return them.
+CAPS = {
+    "text": {"pricing": {"prompt": "0.00000015", "completion": "0.0000006"},
+             "supported_parameters": ["max_tokens", "temperature", "top_p", "seed"]},
+    "image": {"supported_parameters": {
+        "aspect_ratio": {"type": "enum", "values": ["1:1", "4:5", "9:16", "16:9"]},
+        "resolution": {"type": "enum", "values": ["1K", "2K", "4K"]},
+        "quality": {"type": "enum", "values": ["low", "medium", "high"]}}},
+    "video": {"supported_durations": [4, 6, 8], "supported_resolutions": ["720p", "1080p"],
+              "supported_aspect_ratios": ["16:9", "9:16"], "generate_audio": True,
+              "pricing_skus": {"duration_seconds_with_audio": "0.12", "duration_seconds_without_audio": "0.10",
+                               "duration_seconds_with_audio_720p": "0.10",
+                               "duration_seconds_without_audio_720p": "0.08"}},
+}
 MODELS = {
     "text": [
         ("openai/gpt-4o-mini", "OpenAI: GPT-4o-mini"),
@@ -69,8 +84,7 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         if p in ("/api/v1/models", "/api/v1/images/models", "/api/v1/videos/models"):
             kind = "image" if "image" in self.path else "video" if "video" in self.path else "text"
-            data = [{"id": i, "name": n, "pricing": {"prompt": "0.00000015", "completion": "0.0000006"}}
-                    for i, n in MODELS[kind]]
+            data = [{"id": i, "name": n, **CAPS[kind]} for i, n in MODELS[kind]]
             return self._send(200, {"data": data})
         if not self._authorized():
             return
@@ -85,6 +99,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"data": {"id": gid, "total_cost": 0.000125, "usage": 0.000125,
                                              "native_tokens_prompt": 44, "native_tokens_completion": 130,
                                              "is_byok": False, "cancelled": False}})
+        if p == "/api/v1/_last":
+            # Test helper: the last request body per endpoint (completions, images, videos).
+            return self._send(200, LAST)
         if p == "/api/v1/credits":
             return self._send(200, {"data": {"total_credits": 25.0, "total_usage": 3.4}})
         if p.startswith("/api/v1/videos/") and p.endswith("/content"):
@@ -108,6 +125,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         p = self.path.split("?")[0]
+        LAST[p.rsplit("/", 1)[-1]] = body
         if p == "/api/v1/chat/completions":
             prompt = body["messages"][-1]["content"]
             system = next((m["content"] for m in body["messages"] if m["role"] == "system"), "")

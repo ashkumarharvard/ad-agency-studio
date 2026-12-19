@@ -36,6 +36,10 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
     int customerId = c?['customer_id'] ?? customers.first['id'];
     final name = TextEditingController(text: c?['name'] ?? '');
     final objective = TextEditingController(text: c?['objective'] ?? '');
+    final brief = {
+      for (final k in _briefFields.keys)
+        k: TextEditingController(text: '${c?[k] ?? ''}'),
+    };
     var status = '${c?['status'] ?? 'active'}';
     int? start = c?['start_date'];
     int? end = c?['end_date'];
@@ -91,6 +95,28 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
                       border: OutlineInputBorder(),
                     ),
                   ),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('Creative brief (optional)'),
+                    subtitle: const Text(
+                      'Also added to every generation in this campaign',
+                    ),
+                    initiallyExpanded: brief.values.any(
+                      (t) => t.text.isNotEmpty,
+                    ),
+                    children: [
+                      for (final MapEntry(key: k, value: (label, hint))
+                          in _briefFields.entries)
+                        TextField(
+                          controller: brief[k],
+                          maxLines: null,
+                          decoration: InputDecoration(
+                            labelText: label,
+                            hintText: hint,
+                          ),
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     initialValue: status,
@@ -137,6 +163,7 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
       'customer_id': customerId,
       'name': name.text.trim(),
       'objective': objective.text.trim(),
+      for (final MapEntry(key: k, value: t) in brief.entries) k: t.text.trim(),
       'status': status,
       'start_date': start,
       'end_date': end,
@@ -368,3 +395,11 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
     );
   }
 }
+
+const _briefFields = {
+  'audience': ('Target audience', 'e.g. Busy parents aged 30-45 in the US'),
+  'tone': ('Tone of voice', 'e.g. Warm, playful, confident'),
+  'key_message': ('Key message', 'e.g. Fresh meals in 15 minutes'),
+  'call_to_action': ('Call to action', 'e.g. Order today at example.com'),
+  'avoid': ('Avoid', 'Words, claims or imagery not to use'),
+};

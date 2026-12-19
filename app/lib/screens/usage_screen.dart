@@ -79,6 +79,7 @@ class _UsageScreenState extends State<UsageScreen> {
       if (v is String && RegExp(r'^[=+\-@\t\r]').hasMatch(t)) t = "'$t";
       return '"${t.replaceAll('"', '""')}"';
     }
+
     final lines = [
       'created_utc,member,customer,campaign_id,content_id,kind,model,status,billing,'
           'prompt_tokens,completion_tokens,total_tokens,reported_cost,billed_cost,generation_id,prompt',
