@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import '../theme/brand.dart';
 import '../widgets/common.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -51,6 +52,7 @@ class _LoginScreenState extends State<LoginScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: Card(
+              color: Brand.cream,
               child: Padding(
                 padding: const EdgeInsets.all(32),
                 child: Form(
@@ -58,10 +60,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(
-                        Icons.auto_awesome,
-                        size: 48,
-                        color: theme.colorScheme.primary,
+                      Image.asset(
+                        Brand.logo,
+                        height: 180,
+                        semanticLabel: 'Generative AI Fast Media logo',
                       ),
                       const SizedBox(height: 12),
                       Text(

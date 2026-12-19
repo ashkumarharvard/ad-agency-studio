@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import '../theme/brand.dart';
 import '../widgets/adaptive.dart';
 import 'admin_screen.dart';
 import 'billing_screen.dart';
@@ -234,10 +235,19 @@ class _HomeShellState extends State<HomeShell> {
       },
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(28, 16, 16, 8),
-          child: Text(
-            'Ad Agency Studio',
-            style: Theme.of(context).textTheme.titleLarge,
+          padding: const EdgeInsets.fromLTRB(24, 16, 16, 8),
+          child: Row(
+            children: [
+              const BrandMark(size: 44),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Ad Agency Studio',
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(color: Brand.navForeground),
+                ),
+              ),
+            ],
           ),
         ),
         for (final (i, d) in dests.indexed) ...[
@@ -245,13 +255,17 @@ class _HomeShellState extends State<HomeShell> {
             if (i > 0)
               const Padding(
                 padding: EdgeInsets.fromLTRB(28, 8, 28, 0),
-                child: Divider(),
+                child: Divider(color: Colors.white24),
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(28, 12, 16, 8),
               child: Text(
-                d.section,
-                style: Theme.of(context).textTheme.titleSmall,
+                d.section.toUpperCase(),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Brand.navMuted,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
@@ -272,7 +286,15 @@ class _HomeShellState extends State<HomeShell> {
         overflow: TextOverflow.ellipsis,
       ),
       automaticallyImplyLeading: false,
-      titleSpacing: size.margin,
+      // The permanent drawer carries the logo; narrower layouts show it here.
+      leading: size.index < WindowSize.large.index
+          ? const Padding(
+              padding: EdgeInsets.only(left: 12),
+              child: Center(child: BrandMark(size: 36)),
+            )
+          : null,
+      leadingWidth: 48,
+      titleSpacing: size.index < WindowSize.large.index ? 12 : size.margin,
       actionsPadding: EdgeInsets.only(right: size.margin - 8),
       actions: [
         _AgencyPicker(compact: size.isCompact),
@@ -336,6 +358,7 @@ class _HomeShellState extends State<HomeShell> {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: IconButton(
                           tooltip: 'All pages',
+                          color: Brand.navForeground,
                           icon: const Icon(Icons.menu),
                           onPressed: () => _scaffold.currentState?.openDrawer(),
                         ),
@@ -405,14 +428,26 @@ class _AgencyPicker extends StatelessWidget {
         isExpanded: compact,
         // Menu items wrap instead of truncating, so similar long names stay distinguishable.
         itemHeight: null,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(Brand.radius),
+        iconEnabledColor: Brand.navForeground,
         selectedItemBuilder: (context) => [
           if (s.isAdmin)
-            const Text('All agencies', overflow: TextOverflow.ellipsis),
+            const Text(
+              'All agencies',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Brand.navForeground),
+            ),
           for (final a in agencies)
-            Text(a['name'], overflow: TextOverflow.ellipsis),
+            Text(
+              a['name'],
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Brand.navForeground),
+            ),
         ],
-        hint: const Text('Select agency'),
+        hint: const Text(
+          'Select agency',
+          style: TextStyle(color: Brand.navMuted),
+        ),
         underline: const SizedBox(),
         items: [
           if (s.isAdmin)
@@ -434,7 +469,6 @@ class _AccountMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
-    final cs = Theme.of(context).colorScheme;
     return MenuAnchor(
       alignmentOffset: const Offset(-200, 4),
       menuChildren: [
@@ -469,8 +503,8 @@ class _AccountMenu extends StatelessWidget {
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         icon: CircleAvatar(
           radius: 16,
-          backgroundColor: cs.primaryContainer,
-          foregroundColor: cs.onPrimaryContainer,
+          backgroundColor: Brand.gold,
+          foregroundColor: Brand.ink,
           child: Text(
             s.email.isEmpty ? '?' : s.email[0].toUpperCase(),
             style: const TextStyle(fontSize: 14),

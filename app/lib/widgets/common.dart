@@ -211,19 +211,30 @@ class StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final color = switch (label) {
-      'active' || 'posted' || 'paid' || 'completed' => Colors.green,
-      'failed' || 'past_due' || 'cancelled' || 'rejected' => cs.error,
+      'active' ||
+      'posted' ||
+      'paid' ||
+      'completed' ||
+      'succeeded' ||
+      'verified' => Colors.green.shade700,
+      'failed' ||
+      'past_due' ||
+      'cancelled' ||
+      'rejected' ||
+      'interrupted' => cs.error,
       'pending' ||
       'scheduled' ||
       'trial' ||
-      'awaiting approval' => Colors.orange,
+      'started' ||
+      'cancelling' ||
+      'awaiting approval' => Colors.orange.shade800,
       _ => cs.outline,
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(2),
         border: Border.all(color: color.withValues(alpha: 0.5)),
       ),
       child: Text(label, style: TextStyle(color: color, fontSize: 12)),
