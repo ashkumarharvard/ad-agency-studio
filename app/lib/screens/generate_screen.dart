@@ -330,7 +330,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
           campaigns: _campaigns,
           customerId: _customerId,
           campaignId: _campaignId,
-          enabled: !_busy,
+          // A result is saved under the customer and campaign it was generated for.
+          enabled: !_busy && _pending == null,
           border: const OutlineInputBorder(),
           onChanged: (cu, ca) => setState(() {
             _customerId = cu;
