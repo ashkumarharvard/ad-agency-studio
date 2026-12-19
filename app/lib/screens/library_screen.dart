@@ -134,6 +134,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                         success: 'Assigned to ${customerNames[v]}',
                       )) {
+                        // A full-screen page holds a stale copy; the pane reloads in place.
+                        if (!inPane && ctx.mounted) close();
                         _reload();
                       }
                     },
