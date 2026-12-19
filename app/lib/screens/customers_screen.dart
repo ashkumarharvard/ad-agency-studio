@@ -222,8 +222,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
                         '${accounts.where((x) => x['customer_id'] == c['id']).length} social account(s)',
                         if ('${c['openrouter_key_hint']}'.isEmpty)
                           'OpenRouter key not set'
-                        else if (c['openrouter_usage_month'] != null)
-                          'OpenRouter this month: ${money(c['openrouter_usage_month'])}',
+                        else
+                          'OpenRouter key ${c['openrouter_key_hint']}'
+                              '${c['openrouter_usage_month'] == null ? '' : ' · ${money(c['openrouter_usage_month'])} this month'}',
                         if ('${c['facebook_app_id']}'.isEmpty ||
                             '${c['facebook_app_secret_hint']}'.isEmpty)
                           'Meta app not set',
