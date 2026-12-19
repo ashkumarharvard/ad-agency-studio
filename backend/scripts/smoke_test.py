@@ -196,6 +196,10 @@ s, row = call("GET", f"/api/records/v1/feedback/{fb}", None, admin)
 expect("admin reads feedback with server-set author and date", 200 if s == 200 and row["author_email"] == "artist@example.com"
        and row["author_name"] != "Fake" and row["created"] < 9999999999 else 500, True)
 
+call("PATCH", f"/api/records/v1/campaigns/{camp}", {"customer_id": int(cust2)}, mgr)
+expect("moving a campaign moves its content", 200 if call("GET", f"/api/records/v1/contents/{content}", None, mgr)[1]["customer_id"] == int(cust2) else 500, True)
+call("PATCH", f"/api/records/v1/campaigns/{camp}", {"customer_id": int(cust)}, mgr)
+
 if "--handlers" in sys.argv:
     import handler_checks
     handler_checks.run(call, create, count, expect, admin, mgr, art, int(agency), int(content), BASE)
