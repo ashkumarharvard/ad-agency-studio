@@ -400,6 +400,10 @@ class _GenerateScreenState extends State<GenerateScreen> {
       _kind = ContentKind.video;
       _customerId = u['customer_id'];
       _campaignId = u['campaign_id'];
+      _model.text = '${u['model'] ?? ''}';
+      _prompt.text = '${u['prompt'] ?? ''}';
+      if (request['duration'] case final int d) _duration = d;
+      if (request['aspect_ratio'] case final String a) _aspect = a;
       _usageId = id;
       _progress = 'Resuming video job…';
     });
