@@ -99,6 +99,7 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
   late final Announcements _ann;
   late final int _seenAtOpen;
   bool _busy = false;
+  bool _platform = true;
 
   @override
   void initState() {
@@ -121,7 +122,7 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
     setState(() => _busy = true);
     final ok = await guard(
       context,
-      () => _ann.post(_title.text, _body.text),
+      () => _ann.post(_title.text, _body.text, platform: _toPlatform),
       success: 'Announcement posted',
     );
     if (!mounted) return;
@@ -130,6 +131,11 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
       _title.clear();
       _body.clear();
     }
+  }
+
+  bool get _toPlatform {
+    final s = AppScope.read(context);
+    return s.isAdmin && (_platform || !(s.isManager && s.agency != null));
   }
 
   Future<void> _clearAll() async {
@@ -153,6 +159,8 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
     final theme = Theme.of(context);
     final agencyNames = {for (final a in s.agencies) a['id']: '${a['name']}'};
     final showAgency = s.isAdmin || s.memberships.length > 1;
+    final canAgency = s.isManager && s.agency != null;
+    final toPlatform = _toPlatform;
 
     final header = Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 8, 8),
@@ -179,18 +187,43 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
       ),
     );
 
-    final composer = s.isManager && s.agency != null
+    final composer = s.isAdmin || canAgency
         ? Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (s.isAdmin && canAgency) ...[
+                  SegmentedButton<bool>(
+                    segments: [
+                      const ButtonSegment(
+                        value: true,
+                        icon: Icon(Icons.public),
+                        label: Text('Everyone'),
+                      ),
+                      ButtonSegment(
+                        value: false,
+                        icon: const Icon(Icons.groups_outlined),
+                        label: Text(
+                          '${s.agency!['name']}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                    selected: {_platform},
+                    onSelectionChanged: (v) =>
+                        setState(() => _platform = v.first),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 TextField(
                   controller: _title,
                   maxLength: 200,
                   decoration: InputDecoration(
                     labelText: 'Title',
-                    helperText: 'To everyone in ${s.agency!['name']}',
+                    helperText: toPlatform
+                        ? 'To every manager and artist on the platform'
+                        : 'To everyone in ${s.agency!['name']}',
                     counterText: '',
                   ),
                   onChanged: (_) => setState(() {}),
@@ -256,7 +289,10 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
             final own = isOwnAnnouncement(a, s.email);
             final isNew = !own && (a['created'] as int) > _seenAtOpen;
             final meta = [
-              if (showAgency) agencyNames[a['agency_id']] ?? 'Agency',
+              if (a['agency_id'] == null)
+                'Platform'
+              else if (showAgency)
+                agencyNames[a['agency_id']] ?? 'Agency',
               own ? 'You' : '${a['author_email']}',
               fmtDateTime(a['created'] as int?),
             ].join(' · ');

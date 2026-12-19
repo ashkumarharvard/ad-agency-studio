@@ -300,7 +300,8 @@ ann = {"agency_id": int(agency), "author": mgr["sub"], "author_email": "manager@
 s, a1 = create("announcements", ann, mgr)
 expect("manager posts announcement", s, True)
 expect("artist cannot post announcement", create("announcements", {**ann, "author": art["sub"], "author_email": "artist@example.com"}, art)[0], False)
-expect("admin does not post announcements", create("announcements", {**ann, "author": admin["sub"], "author_email": "admin@example.com"}, admin)[0], False)
+expect("admin does not post as agency", create("announcements", {**ann, "author": admin["sub"], "author_email": "admin@example.com"}, admin)[0], False)
+expect("manager cannot post platform-wide", create("announcements", {**ann, "agency_id": None}, mgr)[0], False)
 expect("cannot post as someone else", create("announcements", {**ann, "author_email": "x@example.com"}, mgr)[0], False)
 expect("cannot backdate announcement", create("announcements", {**ann, "created": 1}, mgr)[0], False)
 expect("other agency's manager cannot post here", create("announcements", {**ann, "author": omgr["sub"], "author_email": "other.manager@example.com"}, omgr)[0], False)
@@ -321,6 +322,18 @@ expect("others cannot read a read marker", call("GET", f"/api/records/v1/announc
 expect("artist cannot delete announcement", call("DELETE", f"/api/records/v1/announcements/{a1}", None, art)[0], False)
 s, a2 = create("announcements", {**ann, "title": "Second"}, mgr)
 expect("author deletes own announcement", call("DELETE", f"/api/records/v1/announcements/{a2}", None, mgr)[0], True)
+ta, art_events = listen("announcements", art)
+to, other_events = listen("announcements", omgr)
+s, ap = create("announcements", {"author": admin["sub"], "author_email": "admin@example.com", "title": "Maintenance tonight"}, admin)
+expect("admin posts platform announcement", s, True)
+for t in (ta, to):
+    t.join()
+got = lambda evs: [e for e in evs if isinstance(e, dict) and e.get("Insert", {}).get("id") == int(ap)]
+expect("artist receives platform announcement live", 200 if got(art_events) else 500, True)
+expect("other agency receives platform announcement live", 200 if got(other_events) else 500, True)
+expect("other agency lists platform announcement", 200 if count("announcements", omgr) == 1 else 500, True)
+expect("manager cannot delete platform announcement", call("DELETE", f"/api/records/v1/announcements/{ap}", None, mgr)[0], False)
+expect("admin deletes platform announcement", call("DELETE", f"/api/records/v1/announcements/{ap}", None, admin)[0], True)
 expect("admin cleans up announcements", call("DELETE", f"/api/records/v1/announcements/{a1}", None, admin)[0], True)
 
 print(f"\n{len(failures)} failure(s)")

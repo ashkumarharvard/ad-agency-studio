@@ -206,13 +206,14 @@ APIS = [
     # Every signed-in user may read the approved model list; only admins edit it.
     dict(name="model_filters", table="model_filters", acl=["CREATE", "READ", "DELETE"],
          create=ADMIN, delete=ADMIN),
-    # Managers announce to their agency; members receive them live via subscriptions.
-    # Authors remove their own; the platform admin can clean up any.
+    # Managers announce to their agency, the admin to everyone (no agency); readers
+    # receive them live via subscriptions. Authors remove their own; the admin any.
     dict(name="announcements", table="announcements", acl=["CREATE", "READ", "DELETE"],
          subscriptions=True,
          create=(f"_REQ_.author = _USER_.id AND _REQ_.author_email = {MY_EMAIL}"
-                 f" AND _REQ_.created IS NULL AND {manager('_REQ_.agency_id')}"),
-         read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
+                 f" AND _REQ_.created IS NULL AND ((_REQ_.agency_id IS NULL AND {ADMIN})"
+                 f" OR (_REQ_.agency_id IS NOT NULL AND {manager('_REQ_.agency_id')}))"),
+         read=f"{ADMIN} OR _ROW_.agency_id IS NULL OR {member('_ROW_.agency_id')}",
          delete=f"{ADMIN} OR _ROW_.author = _USER_.id"),
     dict(name="announcement_reads", table="announcement_reads", acl=["CREATE", "READ", "UPDATE"],
          create="_REQ_.user = _USER_.id",

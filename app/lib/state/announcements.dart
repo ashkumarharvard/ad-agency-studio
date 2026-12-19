@@ -129,9 +129,10 @@ class Announcements extends ChangeNotifier {
     }
   }
 
-  Future<void> post(String title, String body) =>
+  /// Posts to the selected agency, or to everyone when [platform] (admin only).
+  Future<void> post(String title, String body, {bool platform = false}) =>
       _app.api('announcements').create({
-        'agency_id': _app.agencyId,
+        'agency_id': platform ? null : _app.agencyId,
         'author': _app.userId,
         'author_email': _app.email,
         'title': title.trim(),
