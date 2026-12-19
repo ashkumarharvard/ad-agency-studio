@@ -1039,12 +1039,19 @@ class _ContentTile extends StatelessWidget {
                 children: [
                   Icon(kindIcons[content['kind']], size: 16),
                   const SizedBox(width: 4),
+                  // Each caption line (e.g. agency, customer) keeps its own row.
                   Expanded(
-                    child: Text(
-                      caption,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final line in caption.split('\n'))
+                          Text(
+                            line,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall,
+                          ),
+                      ],
                     ),
                   ),
                 ],
