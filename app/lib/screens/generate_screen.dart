@@ -167,6 +167,12 @@ class _GenerateScreenState extends State<GenerateScreen> {
       _modelError = null;
     });
     _applyModels(s);
+    await _loadCatalog(kind);
+  }
+
+  /// Fetches the model catalog (names, prices, capabilities) once per kind.
+  Future<void> _loadCatalog(ContentKind kind) async {
+    final s = _app;
     if (_modelCache[kind] != null) return;
     try {
       _modelCache[kind] = await OpenRouterService.listModels(kind);
@@ -461,14 +467,18 @@ class _GenerateScreenState extends State<GenerateScreen> {
       _busy = true;
       _clearResult();
       _kind = ContentKind.video;
+      _modelError = null;
       _customerId = u['customer_id'];
       _campaignId = u['campaign_id'];
+      _applyModels(s);
       _model.text = '${u['model'] ?? ''}';
       _prompt.text = '${u['prompt'] ?? ''}';
       _settings.load(request['settings'] as Map? ?? request);
+      _settings.fit(_kind, _caps);
       _usageId = id;
       _progress = 'Resuming video job…';
     });
+    _loadCatalog(ContentKind.video);
     try {
       final result = await or.resumeVideo(
         '${u['job_id']}',
