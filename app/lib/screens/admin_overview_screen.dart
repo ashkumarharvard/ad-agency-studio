@@ -103,9 +103,17 @@ class _Data {
 
   /// What OpenRouter billed this month on the customers' own keys,
   /// including any use of those keys outside this app.
-  double keyBill({int? agency}) => customers
-      .where((c) => agency == null || c['agency_id'] == agency)
-      .fold(0.0, (t, c) => t + ((c['openrouter_usage_month'] ?? 0) as num));
+  /// Customers sharing one key report the same snapshot, so each key counts once.
+  double keyBill({int? agency}) {
+    final keys = <String, num>{
+      for (final c in customers)
+        if ((agency == null || c['agency_id'] == agency) &&
+            c['openrouter_usage_month'] != null)
+          '${c['openrouter_key_hint']}|${c['openrouter_usage_month']}':
+              c['openrouter_usage_month'],
+    };
+    return keys.values.fold(0.0, (t, v) => t + v);
+  }
 
   Rec? accountOf(Object? id) =>
       accounts.where((a) => a['id'] == id).firstOrNull;
@@ -345,7 +353,7 @@ class _PlatformPane extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(margin, 8, margin, margin),
       children: [
         GridView.extent(
-          maxCrossAxisExtent: 240,
+          maxCrossAxisExtent: 360,
           mainAxisExtent: 112,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -368,7 +376,7 @@ class _PlatformPane extends StatelessWidget {
             stat(
               'OpenRouter bill',
               money(d.keyBill()),
-              'This UTC month on customer keys · ${money(total)} recorded in app',
+              '${money(total)} recorded in app this month',
               Icons.payments_outlined,
             ),
             stat(
