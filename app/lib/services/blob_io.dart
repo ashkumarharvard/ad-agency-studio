@@ -22,6 +22,7 @@ Future<String?> downloadBytes(
   final home = Platform.environment['HOME'] ?? Directory.current.path;
   final downloads = Directory('$home/Downloads');
   final dir = downloads.existsSync() ? downloads : Directory(home);
+  filename = safeFilename(filename);
   var f = File('${dir.path}/$filename');
   for (var i = 1; f.existsSync(); i++) {
     final dot = filename.lastIndexOf('.');
@@ -32,4 +33,15 @@ Future<String?> downloadBytes(
   }
   await f.writeAsBytes(bytes, flush: true);
   return f.path;
+}
+
+/// Keeps only the last path segment, so a shared filename can't leave the target folder.
+String safeFilename(String name) {
+  final base = name
+      .split(RegExp(r'[/\\]'))
+      .last
+      .replaceAll(RegExp(r'[\x00-\x1f]'), '')
+      .replaceFirst(RegExp(r'^\.+'), '')
+      .trim();
+  return base.isEmpty ? 'download' : base;
 }
