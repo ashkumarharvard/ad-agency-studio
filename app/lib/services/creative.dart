@@ -12,6 +12,10 @@ class ModelCaps {
   final List<int> durations;
   final bool audio;
 
+  /// How many attached images the model accepts (0 = none). Text: vision input;
+  /// image: edit references; video: a first frame.
+  final int imageInputs;
+
   /// Text: USD per prompt / completion token.
   final double? promptPrice;
   final double? completionPrice;
@@ -26,6 +30,7 @@ class ModelCaps {
     this.qualities = const [],
     this.durations = const [],
     this.audio = false,
+    this.imageInputs = 0,
     this.promptPrice,
     this.completionPrice,
     this.videoSkus = const {},
@@ -43,6 +48,11 @@ class ModelCaps {
         final pricing = m['pricing'];
         return ModelCaps(
           params: strs(m['supported_parameters']).toSet(),
+          imageInputs:
+              m['architecture'] is Map &&
+                  strs(m['architecture']['input_modalities']).contains('image')
+              ? 1
+              : 0,
           promptPrice: pricing is Map ? num_(pricing['prompt']) : null,
           completionPrice: pricing is Map ? num_(pricing['completion']) : null,
         );
@@ -55,6 +65,10 @@ class ModelCaps {
               .toList(),
           resolutions: enumOf(sp['resolution']),
           qualities: enumOf(sp['quality']).where((q) => q != 'auto').toList(),
+          imageInputs: switch (sp['input_references']) {
+            {'max': final num max} => max.toInt(),
+            _ => 0,
+          },
         );
       case ContentKind.video:
         final skus = m['pricing_skus'];
@@ -66,6 +80,9 @@ class ModelCaps {
               if (d is num && d > 0) d.toInt(),
           ]..sort(),
           audio: m['generate_audio'] == true,
+          imageInputs: strs(m['supported_frame_images']).contains('first_frame')
+              ? 1
+              : 0,
           videoSkus: {
             if (skus is Map)
               for (final e in skus.entries)
@@ -258,6 +275,7 @@ String describeSettings(String? json) {
     ?m['resolution'] as String?,
     if (m['quality'] != null) 'Quality: ${m['quality']}',
     if (m['audio'] == true) 'Audio' else if (m['audio'] == false) 'No audio',
+    if (m['reference'] != null) 'Attached: ${m['reference']}',
   ];
   return parts.join(' · ');
 }
@@ -292,6 +310,7 @@ String? creativeBrief({Map? customer, Map? campaign}) {
   String request,
   GenSettings s, {
   String? brief,
+  bool attached = false,
 }) {
   if (kind == ContentKind.text) {
     final instructions = [
@@ -302,16 +321,23 @@ String? creativeBrief({Map? customer, Map? campaign}) {
   }
   final parts = [
     ?brief,
+    if (attached) ?_attachedNote[kind],
     'Request: $request',
     if (s.style.prompt.isNotEmpty) 'Visual style: ${s.style.prompt}.',
   ];
   return (
     system: null,
-    prompt: brief == null && s.style.prompt.isEmpty
-        ? request
-        : parts.join('\n\n'),
+    prompt: parts.length == 1 ? request : parts.join('\n\n'),
   );
 }
+
+const _attachedNote = {
+  ContentKind.image:
+      'Use the attached photo as the source image. Enhance or embellish it as requested, '
+      'keeping its subject recognizable.',
+  ContentKind.video:
+      'Animate the attached image; it is the first frame of the video.',
+};
 
 /// The `max_tokens` sent for [length], or null when the model doesn't accept a cap.
 /// Reasoning tokens count toward the cap, so reasoning models get extra headroom.

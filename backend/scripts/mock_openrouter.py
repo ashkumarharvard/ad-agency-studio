@@ -28,13 +28,16 @@ LAST = {}
 # Capability and pricing fields as OpenRouter's /models, /images/models and /videos/models return them.
 CAPS = {
     "text": {"pricing": {"prompt": "0.00000015", "completion": "0.0000006"},
-             "supported_parameters": ["max_tokens", "temperature", "top_p", "seed"]},
+             "supported_parameters": ["max_tokens", "temperature", "top_p", "seed"],
+             "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}},
     "image": {"supported_parameters": {
         "aspect_ratio": {"type": "enum", "values": ["1:1", "4:5", "9:16", "16:9"]},
         "resolution": {"type": "enum", "values": ["1K", "2K", "4K"]},
-        "quality": {"type": "enum", "values": ["low", "medium", "high"]}}},
+        "quality": {"type": "enum", "values": ["low", "medium", "high"]},
+        "input_references": {"type": "range", "min": 0, "max": 3}}},
     "video": {"supported_durations": [4, 6, 8], "supported_resolutions": ["720p", "1080p"],
               "supported_aspect_ratios": ["16:9", "9:16"], "generate_audio": True,
+              "supported_frame_images": ["first_frame", "last_frame"],
               "pricing_skus": {"duration_seconds_with_audio": "0.12", "duration_seconds_without_audio": "0.10",
                                "duration_seconds_with_audio_720p": "0.10",
                                "duration_seconds_without_audio_720p": "0.08"}},

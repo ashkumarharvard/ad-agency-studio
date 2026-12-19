@@ -7,6 +7,7 @@ import '../services/creative.dart';
 import '../services/openrouter.dart';
 import '../state/app_state.dart';
 import '../widgets/adaptive.dart';
+import '../widgets/attachment_bar.dart';
 import '../widgets/common.dart';
 import '../widgets/customer_picker.dart';
 import '../widgets/generation_controls.dart';
@@ -36,6 +37,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
   List<OpenRouterModel> _models = [];
   String? _modelError;
   final _settings = GenSettings();
+  Attachment? _attachment;
 
   /// Average billed cost of recent image generations, by model, for the estimate.
   final _recentImageCost = <String, double?>{};
@@ -208,6 +210,19 @@ class _GenerateScreenState extends State<GenerateScreen> {
       _models.where((m) => m.id == _model.text).firstOrNull?.caps ??
       ModelCaps.none;
 
+  /// Why the attached photo can't be sent with the selected model, if it can't.
+  String? get _attachWarning {
+    if (_attachment == null || _modelCache[_kind] == null) return null;
+    if (_caps.imageInputs > 0) return null;
+    final able = [
+      for (final m in _models)
+        if (m.caps.imageInputs > 0) m.name,
+    ];
+    return able.isEmpty
+        ? 'None of the approved ${_kind.name} models accept a photo. Remove it, or ask the platform admin to approve one that does.'
+        : 'This model can\'t use the attached photo. Choose ${able.join(', ')}, or remove the photo.';
+  }
+
   Rec? get _customer =>
       _customers.where((c) => c['id'] == _customerId).firstOrNull;
 
@@ -278,6 +293,10 @@ class _GenerateScreenState extends State<GenerateScreen> {
       showError(context, 'Choose the customer this content is for.');
       return;
     }
+    if (_attachWarning case final w?) {
+      showError(context, w);
+      return;
+    }
     // Fixed before the await, so the key's customer is the one the cost is recorded for.
     final customerId = _customerId!;
     final c = _campaign;
@@ -295,8 +314,18 @@ class _GenerateScreenState extends State<GenerateScreen> {
     if (!mounted) return;
     final kind = _kind;
     final caps = _caps;
-    final settings = _settings.toJson(kind);
-    final composed = composePrompt(kind, prompt, _settings, brief: _brief);
+    final att = _attachment;
+    final settings = {
+      ..._settings.toJson(kind),
+      if (att != null) 'reference': att.name,
+    };
+    final composed = composePrompt(
+      kind,
+      prompt,
+      _settings,
+      brief: _brief,
+      attached: att != null,
+    );
     final context0 = composed.system;
     final fullPrompt = context0 == null
         ? composed.prompt
@@ -354,6 +383,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
           temperature: accepts('temperature') ? settings['temperature'] : null,
           maxTokens: maxOutputTokens(caps, _settings.length),
           reasoning: caps.params.contains('reasoning'),
+          imageUrl: att?.dataUrl,
         ),
         ContentKind.image => await or.generateImage(
           model,
@@ -361,6 +391,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
           aspectRatio: settings['aspect_ratio'],
           resolution: settings['resolution'],
           quality: settings['quality'],
+          referenceUrl: att?.dataUrl,
         ),
         ContentKind.video => await or.generateVideo(
           model,
@@ -369,6 +400,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
           aspectRatio: settings['aspect_ratio'],
           resolution: settings['resolution'],
           generateAudio: caps.audio ? settings['audio'] : null,
+          firstFrameUrl: att?.dataUrl,
           onSubmitted: (id) async {
             jobId = id;
             await _updateUsage(usageId, {'job_id': id});
@@ -759,6 +791,14 @@ class _GenerateScreenState extends State<GenerateScreen> {
             hintText: 'Describe the ad content you want…',
             border: OutlineInputBorder(),
           ),
+        ),
+        const SizedBox(height: 12),
+        AttachmentBar(
+          attachment: _attachment,
+          customerId: _customerId,
+          enabled: !_busy,
+          warning: _attachWarning,
+          onChanged: (a) => setState(() => _attachment = a),
         ),
         const SizedBox(height: 8),
         _estimate(theme),

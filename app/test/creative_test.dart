@@ -130,6 +130,40 @@ void main() {
     );
   });
 
+  test('reads which models accept an attached photo', () {
+    expect(
+      ModelCaps.fromCatalog(ContentKind.text, {
+        'architecture': {
+          'input_modalities': ['text', 'image'],
+        },
+      }).imageInputs,
+      1,
+    );
+    expect(ModelCaps.fromCatalog(ContentKind.text, {}).imageInputs, 0);
+    expect(
+      ModelCaps.fromCatalog(ContentKind.image, {
+        'supported_parameters': {
+          'input_references': {'type': 'range', 'min': 0, 'max': 3},
+        },
+      }).imageInputs,
+      3,
+    );
+    expect(
+      ModelCaps.fromCatalog(ContentKind.video, {
+        'supported_frame_images': ['first_frame', 'last_frame'],
+      }).imageInputs,
+      1,
+    );
+    final edit = composePrompt(
+      ContentKind.image,
+      'Warmer light',
+      GenSettings(),
+      attached: true,
+    );
+    expect(edit.prompt, contains('attached photo as the source image'));
+    expect(edit.prompt, contains('Request: Warmer light'));
+  });
+
   test('settings round-trip and describe', () {
     final s = GenSettings()
       ..duration = 8

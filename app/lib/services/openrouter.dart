@@ -157,6 +157,7 @@ class OpenRouterService {
     double? temperature,
     int? maxTokens,
     bool reasoning = false,
+    String? imageUrl,
   }) async {
     final resp = await _http.post(
       Uri.parse('$openRouterBase/chat/completions'),
@@ -165,7 +166,18 @@ class OpenRouterService {
         'model': model,
         'messages': [
           if (system != null) {'role': 'system', 'content': system},
-          {'role': 'user', 'content': prompt},
+          {
+            'role': 'user',
+            'content': imageUrl == null
+                ? prompt
+                : [
+                    {'type': 'text', 'text': prompt},
+                    {
+                      'type': 'image_url',
+                      'image_url': {'url': imageUrl},
+                    },
+                  ],
+          },
         ],
         'temperature': ?temperature,
         'max_tokens': ?maxTokens,
@@ -187,6 +199,7 @@ class OpenRouterService {
     String? aspectRatio,
     String? resolution,
     String? quality,
+    String? referenceUrl,
   }) async {
     final resp = await _http.post(
       Uri.parse('$openRouterBase/images'),
@@ -198,6 +211,13 @@ class OpenRouterService {
         'aspect_ratio': ?aspectRatio,
         'resolution': ?resolution,
         'quality': ?quality,
+        if (referenceUrl != null)
+          'input_references': [
+            {
+              'type': 'image_url',
+              'image_url': {'url': referenceUrl},
+            },
+          ],
       }),
     );
     final body = _decode(resp);
@@ -225,6 +245,7 @@ class OpenRouterService {
     String? aspectRatio,
     String? resolution,
     bool? generateAudio,
+    String? firstFrameUrl,
     void Function(String status)? onProgress,
     Future<void> Function(String jobId)? onSubmitted,
     Duration pollInterval = const Duration(seconds: 10),
@@ -240,6 +261,14 @@ class OpenRouterService {
         'aspect_ratio': ?aspectRatio,
         'resolution': ?resolution,
         'generate_audio': ?generateAudio,
+        if (firstFrameUrl != null)
+          'frame_images': [
+            {
+              'type': 'image_url',
+              'image_url': {'url': firstFrameUrl},
+              'frame_type': 'first_frame',
+            },
+          ],
       }),
     );
     final job = _decode(submit);

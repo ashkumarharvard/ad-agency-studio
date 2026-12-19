@@ -72,6 +72,20 @@ cd app && flutter build linux --release --dart-define=TRAILBASE_URL=https://stud
 - **Save on confirm:** generated results are only stored in the library after **Save to library**.
   Usage and cost are recorded for every generation, saved or not, because OpenRouter bills them.
 
+## Generate controls
+
+- **Creative brief:** the customer's brand guidelines and the campaign's objective, audience, tone, key
+  message, call to action and "avoid" list are added to every prompt. Generate shows the exact brief sent.
+- **Text:** Creativity (temperature 0.2 / 0.7 / 1.0 / 1.3), Length (`max_tokens` 150 / 400 / 1000, plus
+  1024 for reasoning models) and Format. **Image/video:** style, aspect ratio, resolution, quality, duration
+  and audio, limited to what the selected model's OpenRouter catalog entry accepts.
+- **Cost estimate:** text is an upper bound from the length cap; video uses the model's per-second SKUs;
+  image uses the average of recent generations with that model.
+- **Attached photo:** a JPEG/PNG/WebP (10 MB max) from the device or the customer's Library is sent as a
+  base64 data URL: `input_references` for image edits, `frame_images` (first frame) for video, and an
+  `image_url` message part for text models with image input. Only the file name is stored with the result.
+- Settings used are stored in the usage record's `request` and the content's `settings` column.
+
 ## Cost records and reconciliation
 
 - **Outbox:** the app writes a `started` row in `usage_records` *before* calling OpenRouter, then completes it
