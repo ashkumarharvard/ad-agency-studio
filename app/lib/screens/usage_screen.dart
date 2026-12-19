@@ -73,7 +73,12 @@ class _UsageScreenState extends State<UsageScreen> {
   }
 
   Future<void> _exportCsv(List<Rec> rows, Map<int, String> customers) async {
-    String q(Object? v) => '"${'${v ?? ''}'.replaceAll('"', '""')}"';
+    String q(Object? v) {
+      var t = '${v ?? ''}';
+      // Text starting like a formula is quoted so spreadsheets don't evaluate it.
+      if (v is String && RegExp(r'^[=+\-@\t\r]').hasMatch(t)) t = "'$t";
+      return '"${t.replaceAll('"', '""')}"';
+    }
     final lines = [
       'created_utc,member,customer,campaign_id,content_id,kind,model,status,billing,'
           'prompt_tokens,completion_tokens,total_tokens,reported_cost,billed_cost,generation_id,prompt',
