@@ -182,6 +182,14 @@ expect("invalid source rejected", create("contents", {"agency_id": int(agency), 
 # --- Schedules: users cannot fake publishing results ---
 s, sched = call("GET", "/api/records/v1/schedules", None, art)
 sid = sched["records"][0]["id"]
+# The platform admin sees every agency's posts and content, but creates none of it.
+expect("admin reads agency posts", 200 if count("schedules", admin, f"filter[agency_id]={agency}") >= 1 else 500, True)
+expect("admin reads social account names", 200 if count("social_accounts_view", admin, f"filter[agency_id]={agency}") >= 1 else 500, True)
+expect("admin reads agency usage", 200 if count("usage_records", admin, f"filter[agency_id]={agency}") >= 1 else 500, True)
+expect("admin cannot create content", create("contents", {"agency_id": int(agency), "customer_id": int(cust), "user": admin["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "x"}, admin)[0], False)
+expect("admin cannot create usage", create("usage_records", {"agency_id": int(agency), "customer_id": int(cust), "user": admin["sub"], "kind": "text", "model": "m", "status": "started"}, admin)[0], False)
+expect("admin cannot edit content", call("PATCH", f"/api/records/v1/contents/{content}", {"prompt": "x"}, admin)[0], False)
+expect("admin cannot delete content", call("DELETE", f"/api/records/v1/contents/{content}", None, admin)[0], False)
 expect("artist cannot create a posted schedule", create("schedules", {"agency_id": int(agency), "content_id": int(content), "social_account_id": int(social), "scheduled_at": 1900000000, "created_by": art["sub"], "status": "posted", "external_post_id": "fake"}, art)[0], False)
 expect("artist cannot mark post as posted", call("PATCH", f"/api/records/v1/schedules/{sid}", {"status": "posted"}, art)[0], False)
 expect("artist cannot set external post id", call("PATCH", f"/api/records/v1/schedules/{sid}", {"external_post_id": "x"}, art)[0], False)

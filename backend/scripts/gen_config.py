@@ -152,7 +152,7 @@ APIS = [
                  f" OR {customer_of('_REQ_.customer_id', '_ROW_.agency_id')})"),
          delete=manager("_ROW_.agency_id")),
     dict(name="social_accounts_view", table="social_accounts_view", acl=["READ"],
-         read=member("_ROW_.agency_id")),
+         read=f"{ADMIN} OR {member('_ROW_.agency_id')}"),
     dict(name="schedules", table="schedules", acl=["CREATE", "READ", "UPDATE", "DELETE"],
          create=(f"_REQ_.created_by = _USER_.id AND {member('_REQ_.agency_id')}"
                  " AND EXISTS(SELECT 1 FROM contents c WHERE c.id = _REQ_.content_id"
@@ -170,7 +170,7 @@ APIS = [
                  " AND (_REQ_.status IS NULL OR _REQ_.status = 'scheduled')"
                  " AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL"
                  " AND _REQ_.attempted_at IS NULL"),
-         read=member("_ROW_.agency_id"),
+         read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
          # Users may reschedule, retry or cancel; only the publishing job sets other states.
          # Managers approve or reject; authors may resubmit, but can't touch a post once approved.
          update=(f"{same_agency()} AND _ROW_.status NOT IN ('publishing', 'posted')"

@@ -37,6 +37,41 @@ const _billingHelp = {
   'interrupted': 'The app closed before OpenRouter answered; any charge shows in the key total.',
 };
 
+/// Usage rows as CSV, one line per generation.
+String usageCsv(List<Rec> rows, Map<int?, String> customers) {
+  String q(Object? v) {
+    var t = '${v ?? ''}';
+    // Text starting like a formula is quoted so spreadsheets don't evaluate it.
+    if (v is String && RegExp(r'^[=+\-@\t\r]').hasMatch(t)) t = "'$t";
+    return '"${t.replaceAll('"', '""')}"';
+  }
+
+  final lines = [
+    'created_utc,member,customer,campaign_id,content_id,kind,model,status,billing,'
+        'prompt_tokens,completion_tokens,total_tokens,reported_cost,billed_cost,generation_id,prompt',
+    for (final r in rows)
+      [
+        fromEpoch(r['created']).toUtc().toIso8601String(),
+        r['user_email'],
+        customers[r['customer_id']] ?? '',
+        r['campaign_id'],
+        r['content_id'],
+        r['kind'],
+        r['model'],
+        r['status'],
+        billingState(r),
+        r['prompt_tokens'],
+        r['completion_tokens'],
+        r['total_tokens'],
+        r['cost'],
+        r['billed_cost'],
+        r['generation_id'],
+        r['prompt'],
+      ].map(q).join(','),
+  ];
+  return lines.join('\n');
+}
+
 class _Agg {
   int count = 0;
   int tokens = 0;
@@ -73,38 +108,8 @@ class _UsageScreenState extends State<UsageScreen> {
   }
 
   Future<void> _exportCsv(List<Rec> rows, Map<int, String> customers) async {
-    String q(Object? v) {
-      var t = '${v ?? ''}';
-      // Text starting like a formula is quoted so spreadsheets don't evaluate it.
-      if (v is String && RegExp(r'^[=+\-@\t\r]').hasMatch(t)) t = "'$t";
-      return '"${t.replaceAll('"', '""')}"';
-    }
-
-    final lines = [
-      'created_utc,member,customer,campaign_id,content_id,kind,model,status,billing,'
-          'prompt_tokens,completion_tokens,total_tokens,reported_cost,billed_cost,generation_id,prompt',
-      for (final r in rows)
-        [
-          fromEpoch(r['created']).toUtc().toIso8601String(),
-          r['user_email'],
-          customers[r['customer_id']] ?? '',
-          r['campaign_id'],
-          r['content_id'],
-          r['kind'],
-          r['model'],
-          r['status'],
-          billingState(r),
-          r['prompt_tokens'],
-          r['completion_tokens'],
-          r['total_tokens'],
-          r['cost'],
-          r['billed_cost'],
-          r['generation_id'],
-          r['prompt'],
-        ].map(q).join(','),
-    ];
     final path = await downloadBytes(
-      Uint8List.fromList(utf8.encode(lines.join('\n'))),
+      Uint8List.fromList(utf8.encode(usageCsv(rows, customers))),
       'usage-$_range.csv',
       'text/csv',
     );

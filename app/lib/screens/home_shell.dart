@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
 import '../theme/brand.dart';
 import '../widgets/adaptive.dart';
+import 'admin_overview_screen.dart';
 import 'admin_screen.dart';
 import 'billing_screen.dart';
 import 'calendar_screen.dart';
@@ -67,6 +68,14 @@ class _HomeShellState extends State<HomeShell> {
     final member = role == Role.manager || role == Role.artist;
     return [
       if (s.isAdmin) ...[
+        _Dest(
+          'Overview',
+          Icons.insights_outlined,
+          Icons.insights,
+          'Platform',
+          () => const AdminOverviewScreen(),
+          primary: true,
+        ),
         _Dest(
           'Agencies',
           Icons.admin_panel_settings_outlined,
