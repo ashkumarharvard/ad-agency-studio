@@ -54,6 +54,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   final _scaffold = GlobalKey<ScaffoldState>();
   String _selected = '';
+  bool _drawerOpen = false;
 
   /// The page moves between layouts when the window crosses a size class; a global
   /// key keeps its state (e.g. an unsaved generation) instead of rebuilding it.
@@ -288,6 +289,7 @@ class _HomeShellState extends State<HomeShell> {
         key: _scaffold,
         appBar: appBar,
         drawer: hasMore ? drawer(modal: true) : null,
+        onDrawerChanged: (open) => setState(() => _drawerOpen = open),
         body: body,
         bottomNavigationBar: bar.length < 2
             ? null
@@ -320,6 +322,7 @@ class _HomeShellState extends State<HomeShell> {
         key: _scaffold,
         appBar: appBar,
         drawer: hasMore ? drawer(modal: true) : null,
+        onDrawerChanged: (open) => setState(() => _drawerOpen = open),
         body: SafeArea(
           top: false,
           child: Row(
@@ -366,9 +369,14 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
     return PopScope(
-      canPop: index == 0,
+      canPop: index == 0 && !_drawerOpen,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _go(dests.first);
+        if (didPop) return;
+        if (_drawerOpen) {
+          _scaffold.currentState?.closeDrawer();
+        } else {
+          _go(dests.first);
+        }
       },
       child: scaffold,
     );
