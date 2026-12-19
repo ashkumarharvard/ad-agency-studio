@@ -138,13 +138,18 @@ class _AdminOverviewScreenState extends State<AdminOverviewScreen> {
       child: FutureView<_Data>(
         future: _f,
         onRetry: _reload,
-        builder: (context, d) => _layout(context, d),
+        builder: (context, d) => LayoutBuilder(
+          builder: (context, box) => _layout(context, d, box.maxWidth),
+        ),
       ),
     );
   }
 
-  Widget _layout(BuildContext context, _Data d) {
+  Widget _layout(BuildContext context, _Data d, double width) {
     final size = WindowSize.of(context);
+    // Panes are sized from the space left beside the navigation, not the window.
+    final twoPane = width >= 700;
+    final threePane = width >= 1180;
     final agency = d.agencies.where((a) => a['id'] == _agencyId).firstOrNull;
     final customer = agency == null
         ? null
@@ -152,7 +157,6 @@ class _AdminOverviewScreenState extends State<AdminOverviewScreen> {
               .customersOf(agency['id'])
               .where((c) => c['id'] == _customerId)
               .firstOrNull;
-    final threePane = size.index >= WindowSize.large.index;
 
     void openCustomer(BuildContext ctx, Rec c) {
       if (threePane) {
@@ -167,7 +171,7 @@ class _AdminOverviewScreenState extends State<AdminOverviewScreen> {
     }
 
     void openAgency(Rec a) {
-      if (size.twoPane) {
+      if (twoPane) {
         setState(() {
           _agencyId = a['id'];
           _customerId = null;
@@ -187,10 +191,10 @@ class _AdminOverviewScreenState extends State<AdminOverviewScreen> {
 
     final platform = _PlatformPane(
       data: d,
-      selected: size.twoPane ? _agencyId : null,
+      selected: twoPane ? _agencyId : null,
       onAgency: openAgency,
     );
-    if (!size.twoPane) return platform;
+    if (!twoPane) return platform;
 
     final cs = Theme.of(context).colorScheme;
     Widget pane(Widget child) => Padding(
@@ -224,9 +228,9 @@ class _AdminOverviewScreenState extends State<AdminOverviewScreen> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(width: threePane ? 380 : 360, child: platform),
+        SizedBox(width: 360, child: platform),
         if (threePane) ...[
-          SizedBox(width: 380, child: pane(agencyPane)),
+          SizedBox(width: 360, child: pane(agencyPane)),
           Expanded(
             child: pane(
               customer == null
@@ -317,7 +321,7 @@ class _PlatformPane extends StatelessWidget {
       children: [
         GridView.extent(
           maxCrossAxisExtent: 240,
-          mainAxisExtent: 96,
+          mainAxisExtent: 112,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           crossAxisSpacing: 8,
