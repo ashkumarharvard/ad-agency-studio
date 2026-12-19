@@ -141,8 +141,19 @@ class Announcements extends ChangeNotifier {
     if (_readId != null) {
       await api.update(RecordId.integer(_readId!), {'seen_until': latest});
     } else {
-      final id = await api.create({'user': _app.userId, 'seen_until': latest});
-      _readId = int.parse(id.toString());
+      try {
+        final id = await api.create({
+          'user': _app.userId,
+          'seen_until': latest,
+        });
+        _readId = int.parse(id.toString());
+      } catch (_) {
+        // Another session created the marker first; update that one instead.
+        final mine = (await _app.listAll('announcement_reads')).firstOrNull;
+        if (mine == null) rethrow;
+        _readId = mine['id'] as int;
+        await api.update(RecordId.integer(_readId!), {'seen_until': latest});
+      }
     }
   }
 
