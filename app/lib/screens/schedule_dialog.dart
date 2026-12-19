@@ -45,17 +45,24 @@ Future<bool> showScheduleDialog(
   }
   String customerName(Object? id) =>
       '${customers.where((c) => c['id'] == id).firstOrNull?['name'] ?? 'No customer'}';
-  // Campaign content may only be posted to its customer's accounts.
+  Object? customerOf(int? contentId) =>
+      contents.where((c) => c['id'] == contentId).firstOrNull?['customer_id'];
+  // A customer's content may only be posted to that customer's accounts.
   List<Rec> accountsFor(int? contentId) {
-    final c = contents.where((c) => c['id'] == contentId).firstOrNull;
-    final camp = campaigns
-        .where((x) => x['id'] == c?['campaign_id'])
-        .firstOrNull;
-    if (camp == null) return accounts;
-    return accounts
-        .where((a) => a['customer_id'] == camp['customer_id'])
-        .toList();
+    final cu = customerOf(contentId);
+    if (cu == null) return accounts;
+    return accounts.where((a) => a['customer_id'] == cu).toList();
   }
+
+  // Any campaign of the content's customer may use it.
+  List<Rec> campaignsFor(int? contentId) {
+    final cu = customerOf(contentId);
+    return cu == null
+        ? const []
+        : campaigns.where((c) => c['customer_id'] == cu).toList();
+  }
+
+  int? campaignId = content?['campaign_id'];
 
   int? contentId = content?['id'];
   int? accountId = accountsFor(contentId).firstOrNull?['id'];
@@ -63,6 +70,9 @@ Future<bool> showScheduleDialog(
   int? pickedAccountId;
   void choose(int? v) {
     contentId = v;
+    campaignId = contents
+        .where((c) => c['id'] == v)
+        .firstOrNull?['campaign_id'];
     final eligible = accountsFor(v);
     if (eligible.any((a) => a['id'] == pickedAccountId)) {
       accountId = pickedAccountId;
@@ -140,7 +150,7 @@ Future<bool> showScheduleDialog(
                       DropdownMenuItem(
                         value: c['id'] as int,
                         child: Text(
-                          '#${c['id']} ${c['kind']}: ${c['prompt']}',
+                          '#${c['id']} ${customerName(c['customer_id'])} · ${c['kind']}: ${c['prompt']}',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -198,6 +208,29 @@ Future<bool> showScheduleDialog(
                       ),
                   ],
                   onChanged: (v) => set(() => accountId = pickedAccountId = v),
+                ),
+                DropdownButtonFormField<int?>(
+                  key: ValueKey('sched-campaign-$contentId'),
+                  initialValue: campaignId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Campaign (optional)',
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('No campaign'),
+                    ),
+                    for (final c in campaignsFor(contentId))
+                      DropdownMenuItem(
+                        value: c['id'] as int,
+                        child: Text(
+                          '${c['name']}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => set(() => campaignId = v),
                 ),
                 TextField(
                   controller: caption,
@@ -279,7 +312,6 @@ Future<bool> showScheduleDialog(
       !context.mounted) {
     return false;
   }
-  final c = contents.firstWhere((c) => c['id'] == contentId);
   return guard(
     context,
     () async {
@@ -287,7 +319,7 @@ Future<bool> showScheduleDialog(
         'agency_id': s.agencyId,
         'content_id': contentId,
         'social_account_id': accountId,
-        'campaign_id': c['campaign_id'],
+        'campaign_id': campaignId,
         'caption': caption.text.trim(),
         'scheduled_at': toEpoch(when),
         'created_by': s.userId,

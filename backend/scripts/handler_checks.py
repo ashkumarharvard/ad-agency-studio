@@ -97,8 +97,8 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     # Scheduled publishing by the minutely job.
     accts = {a["platform"]: a["id"] for a in call("GET", f"/api/records/v1/social_accounts_view?filter[agency_id]={agency}&filter[external_id][$ne]=", None, mgr)[1]["records"] if a.get("external_id")}
     mp4 = (pathlib.Path(__file__).parent / "sample.mp4").read_bytes()
-    _, text_c = create("contents", {"agency_id": agency, "user": mgr["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "Big sale today"}, mgr)
-    _, video_c = create("contents", {"agency_id": agency, "user": mgr["sub"], "kind": "video", "source": "uploaded", "model": "upload", "prompt": "clip", "file": {"filename": "clip.mp4", "content_type": "video/mp4", "data": base64.b64encode(mp4).decode()}}, mgr)
+    _, text_c = create("contents", {"agency_id": agency, "customer_id": cust, "user": mgr["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "Big sale today"}, mgr)
+    _, video_c = create("contents", {"agency_id": agency, "customer_id": cust, "user": mgr["sub"], "kind": "video", "source": "uploaded", "model": "upload", "prompt": "clip", "file": {"filename": "clip.mp4", "content_type": "video/mp4", "data": base64.b64encode(mp4).decode()}}, mgr)
     due = int(time.time()) - 5
     jobs = [(text_c, "facebook"), (image_content, "facebook"), (image_content, "instagram"), (video_c, "tiktok"), (text_c, "tiktok")]
     ids = []

@@ -78,10 +78,14 @@ APIS = [
                  " OR EXISTS(SELECT 1 FROM campaigns c WHERE c.id = _REQ_.campaign_id"
                  f" AND c.agency_id = _REQ_.agency_id AND ({manager('c.agency_id')}"
                  " OR EXISTS(SELECT 1 FROM campaign_artists ca WHERE ca.campaign_id = c.id"
-                 " AND ca.user = _USER_.id))))"),
+                 " AND ca.user = _USER_.id))))"
+                 # Every item belongs to a customer, directly or through its campaign.
+                 f" AND ((_REQ_.campaign_id IS NOT NULL AND _REQ_.customer_id IS NULL)"
+                 f" OR {customer_of('_REQ_.customer_id', '_REQ_.agency_id')})"),
          read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
          update=(f"(_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}) AND {same_agency()}"
-                 " AND (_REQ_.user IS NULL OR _REQ_.user = _ROW_.user)"),
+                 " AND (_REQ_.user IS NULL OR _REQ_.user = _ROW_.user)"
+                 f" AND (_REQ_.customer_id IS NULL OR {customer_of('_REQ_.customer_id', '_ROW_.agency_id')})"),
          delete=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')}"),
     dict(name="usage_records", table="usage_records", acl=["CREATE", "READ", "UPDATE"],
          create=f"_REQ_.user = _USER_.id AND {member('_REQ_.agency_id')}",
@@ -107,10 +111,14 @@ APIS = [
                  " AND c.agency_id = _REQ_.agency_id)"
                  " AND EXISTS(SELECT 1 FROM social_accounts s WHERE s.id = _REQ_.social_account_id"
                  " AND s.agency_id = _REQ_.agency_id)"
-                 # Campaign content may only go to its customer's accounts.
-                 " AND NOT EXISTS(SELECT 1 FROM contents c JOIN campaigns cp ON cp.id = c.campaign_id"
+                 # A customer's content only goes to that customer's accounts and campaigns.
+                 " AND NOT EXISTS(SELECT 1 FROM contents c JOIN social_accounts s ON s.id = _REQ_.social_account_id"
+                 " WHERE c.id = _REQ_.content_id AND c.customer_id IS NOT NULL"
+                 " AND c.customer_id IS NOT s.customer_id)"
+                 " AND (_REQ_.campaign_id IS NULL OR EXISTS(SELECT 1 FROM campaigns cp"
                  " JOIN social_accounts s ON s.id = _REQ_.social_account_id"
-                 " WHERE c.id = _REQ_.content_id AND cp.customer_id IS NOT s.customer_id)"
+                 " WHERE cp.id = _REQ_.campaign_id AND cp.agency_id = _REQ_.agency_id"
+                 " AND cp.customer_id = s.customer_id))"
                  " AND (_REQ_.status IS NULL OR _REQ_.status = 'scheduled')"
                  " AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL"
                  " AND _REQ_.attempted_at IS NULL"),
@@ -122,6 +130,7 @@ APIS = [
                  " AND _REQ_.external_post_id IS NULL AND _REQ_.posted_at IS NULL"
                  " AND _REQ_.attempted_at IS NULL AND _REQ_.reviewed_at IS NULL"
                  " AND _REQ_.content_id IS NULL AND _REQ_.social_account_id IS NULL"
+                 " AND _REQ_.campaign_id IS NULL"
                  f" AND (({manager('_ROW_.agency_id')}"
                  " AND (_REQ_.approval IS NULL AND _REQ_.reviewed_by IS NULL"
                  " OR _REQ_.approval IN ('approved', 'rejected') AND _REQ_.reviewed_by = _USER_.id))"

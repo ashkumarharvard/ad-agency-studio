@@ -6,6 +6,7 @@ import 'package:trailbase/trailbase.dart';
 import '../services/openrouter.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/customer_picker.dart';
 import '../widgets/media_view.dart';
 
 class GenerateScreen extends StatefulWidget {
@@ -23,6 +24,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
   final _model = TextEditingController();
   List<Rec> _campaigns = [];
   int? _campaignId;
+  List<Rec> _customers = [];
+  int? _customerId;
   List<OpenRouterModel> _models = [];
   String? _modelError;
   int _duration = 5;
@@ -56,6 +59,11 @@ class _GenerateScreenState extends State<GenerateScreen> {
         'campaign_artists',
         filters: s.agencyFilter(),
       );
+      final customers = await s.listAll(
+        'customers_view',
+        filters: s.agencyFilter(),
+        order: ['name'],
+      );
       final mine = s.isManager
           ? all
           : all
@@ -66,11 +74,11 @@ class _GenerateScreenState extends State<GenerateScreen> {
                 )
                 .toList();
       if (mounted) {
-        setState(
-          () => _campaigns = mine
-              .where((c) => c['status'] != 'completed')
-              .toList(),
-        );
+        setState(() {
+          _campaigns = mine.where((c) => c['status'] != 'completed').toList();
+          _customers = customers;
+          if (customers.length == 1) _customerId ??= customers.first['id'];
+        });
       }
     } catch (e) {
       if (mounted) showError(context, e);
@@ -146,6 +154,10 @@ class _GenerateScreenState extends State<GenerateScreen> {
       );
       return;
     }
+    if (_customerId == null) {
+      showError(context, 'Choose the customer this content is for.');
+      return;
+    }
     final c = _campaign;
     final context0 = c == null
         ? null
@@ -184,6 +196,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
       final record = <String, dynamic>{
         'agency_id': s.agencyId,
         'campaign_id': c?['id'],
+        'customer_id': _customerId,
         'user': s.userId,
         'author_email': s.email,
         'kind': _kind.name,
@@ -312,18 +325,17 @@ class _GenerateScreenState extends State<GenerateScreen> {
           onSelectionChanged: _busy ? null : (v) => _selectKind(v.first),
         ),
         const SizedBox(height: 16),
-        DropdownButtonFormField<int?>(
-          initialValue: _campaignId,
-          decoration: const InputDecoration(
-            labelText: 'Campaign',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            const DropdownMenuItem(value: null, child: Text('No campaign')),
-            for (final c in _campaigns)
-              DropdownMenuItem(value: c['id'] as int, child: Text(c['name'])),
-          ],
-          onChanged: (v) => setState(() => _campaignId = v),
+        CustomerCampaignPicker(
+          customers: _customers,
+          campaigns: _campaigns,
+          customerId: _customerId,
+          campaignId: _campaignId,
+          enabled: !_busy,
+          border: const OutlineInputBorder(),
+          onChanged: (cu, ca) => setState(() {
+            _customerId = cu;
+            _campaignId = ca;
+          }),
         ),
         if (_campaign != null)
           Padding(

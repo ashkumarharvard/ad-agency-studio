@@ -7,18 +7,30 @@ import 'package:material_ui/material_ui.dart';
 import '../services/openrouter.dart';
 import '../state/app_state.dart';
 import '../widgets/common.dart';
+import '../widgets/customer_picker.dart';
 
 const _maxUploadBytes = 100 * 1024 * 1024;
 
 /// Uploads custom (non-generated) text, image or video content to the shared
 /// library. Returns true when content was saved.
-Future<bool> showUploadDialog(BuildContext context) async {
+Future<bool> showUploadDialog(BuildContext context, {int? customerId}) async {
   final s = AppScope.read(context);
   final campaigns = await _campaignsFor(s);
+  final customers = await s.listAll(
+    'customers_view',
+    filters: s.agencyFilter(),
+    order: ['name'],
+  );
   if (!context.mounted) return false;
   return await showDialog<bool>(
         context: context,
-        builder: (_) => _UploadDialog(campaigns: campaigns),
+        builder: (_) => _UploadDialog(
+          campaigns: campaigns,
+          customers: customers,
+          customerId:
+              customerId ??
+              (customers.length == 1 ? customers.first['id'] : null),
+        ),
       ) ??
       false;
 }
@@ -42,7 +54,13 @@ Future<List<Rec>> _campaignsFor(AppState s) async {
 
 class _UploadDialog extends StatefulWidget {
   final List<Rec> campaigns;
-  const _UploadDialog({required this.campaigns});
+  final List<Rec> customers;
+  final int? customerId;
+  const _UploadDialog({
+    required this.campaigns,
+    required this.customers,
+    this.customerId,
+  });
 
   @override
   State<_UploadDialog> createState() => _UploadDialogState();
@@ -53,6 +71,7 @@ class _UploadDialogState extends State<_UploadDialog> {
   final _title = TextEditingController();
   final _text = TextEditingController();
   int? _campaignId;
+  late int? _customerId = widget.customerId;
   String? _fileName;
   String? _mime;
   Uint8List? _bytes;
@@ -104,6 +123,10 @@ class _UploadDialogState extends State<_UploadDialog> {
   Future<void> _save() async {
     final s = AppScope.read(context);
     final title = _title.text.trim();
+    if (_customerId == null) {
+      showError(context, 'Choose the customer this content is for.');
+      return;
+    }
     if (title.isEmpty) {
       showError(context, 'Enter a title or description.');
       return;
@@ -124,6 +147,7 @@ class _UploadDialogState extends State<_UploadDialog> {
       await s.api('contents').create({
         'agency_id': s.agencyId,
         'campaign_id': _campaignId,
+        'customer_id': _customerId,
         'user': s.userId,
         'author_email': s.email,
         'kind': _kind.name,
@@ -191,21 +215,16 @@ class _UploadDialogState extends State<_UploadDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<int?>(
-                initialValue: _campaignId,
-                decoration: const InputDecoration(labelText: 'Campaign'),
-                items: [
-                  const DropdownMenuItem(
-                    value: null,
-                    child: Text('No campaign'),
-                  ),
-                  for (final c in widget.campaigns)
-                    DropdownMenuItem(
-                      value: c['id'] as int,
-                      child: Text('${c['name']}'),
-                    ),
-                ],
-                onChanged: (v) => setState(() => _campaignId = v),
+              CustomerCampaignPicker(
+                customers: widget.customers,
+                campaigns: widget.campaigns,
+                customerId: _customerId,
+                campaignId: _campaignId,
+                enabled: !_busy,
+                onChanged: (cu, ca) => setState(() {
+                  _customerId = cu;
+                  _campaignId = ca;
+                }),
               ),
               const SizedBox(height: 12),
               if (_kind == ContentKind.text)

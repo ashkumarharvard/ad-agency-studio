@@ -143,13 +143,16 @@ expect("artist cannot read other agency key", call("GET", f"/api/records/v1/agen
 # --- Save-on-confirm: usage first, content linked later ---
 s, u = create("usage_records", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "model": "m", "total_tokens": 3, "cost": 0.001}, art)
 expect("artist records unsaved generation usage", s, True)
-s, saved = create("contents", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "Hello"}, art)
+expect("content needs a customer", create("contents", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "x"}, art)[0], False)
+expect("content needs this agency's customer", create("contents", {"agency_id": int(agency), "customer_id": 999999, "user": art["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "x"}, art)[0], False)
+expect("campaign content takes its customer", 200 if call("GET", f"/api/records/v1/contents/{content}", None, art)[1]["customer_id"] == int(cust) else 500, True)
+s, saved = create("contents", {"agency_id": int(agency), "customer_id": int(cust), "user": art["sub"], "kind": "text", "model": "m", "prompt": "p", "text_output": "Hello"}, art)
 expect("artist links usage to saved content", call("PATCH", f"/api/records/v1/usage_records/{u}", {"content_id": int(saved)}, art)[0], True)
 expect("artist cannot change recorded cost", call("PATCH", f"/api/records/v1/usage_records/{u}", {"cost": 0}, art)[0], False)
 expect("manager cannot edit artist usage", call("PATCH", f"/api/records/v1/usage_records/{u}", {"content_id": int(content)}, mgr)[0], False)
-s, up = create("contents", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "source": "uploaded", "model": "upload", "prompt": "My copy", "text_output": "Custom text"}, art)
+s, up = create("contents", {"agency_id": int(agency), "customer_id": int(cust), "user": art["sub"], "kind": "text", "source": "uploaded", "model": "upload", "prompt": "My copy", "text_output": "Custom text"}, art)
 expect("artist uploads custom content", s, True)
-expect("invalid source rejected", create("contents", {"agency_id": int(agency), "user": art["sub"], "kind": "text", "source": "x", "model": "upload", "prompt": "p"}, art)[0], False)
+expect("invalid source rejected", create("contents", {"agency_id": int(agency), "customer_id": int(cust), "user": art["sub"], "kind": "text", "source": "x", "model": "upload", "prompt": "p"}, art)[0], False)
 
 # --- Schedules: users cannot fake publishing results ---
 s, sched = call("GET", "/api/records/v1/schedules", None, art)

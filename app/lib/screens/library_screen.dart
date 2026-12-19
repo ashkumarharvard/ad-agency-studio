@@ -22,6 +22,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
   late Future<List<List<Rec>>> _f = _load();
   String? _kind;
   int? _campaignId;
+
+  /// Selected customer; 0 lists content not yet assigned to a customer.
+  int? _customerId;
   String _query = '';
 
   Future<List<List<Rec>>> _load() {
@@ -29,12 +32,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return Future.wait([
       s.listAll('contents', filters: s.agencyFilter(), order: ['-created']),
       s.listAll('campaigns', filters: s.agencyFilter(), order: ['name']),
+      s.listAll('customers_view', filters: s.agencyFilter(), order: ['name']),
     ]);
   }
 
   void _reload() => setState(() => _f = _load());
 
-  Future<void> _open(Rec c, Map<int, String> campaignNames) async {
+  Future<void> _open(
+    Rec c,
+    Map<int, String> campaignNames,
+    Map<int, String> customerNames,
+  ) async {
     final s = AppScope.read(context);
     final canDelete = s.isManager || c['user'] == s.userId;
     await showDialog(
@@ -67,6 +75,32 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                   _kv('Model', c['model']),
                 ],
+                _kv('Customer', customerNames[c['customer_id']] ?? 'None'),
+                if (c['customer_id'] == null && canDelete)
+                  DropdownButtonFormField<int>(
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Assign to customer',
+                    ),
+                    items: [
+                      for (final e in customerNames.entries)
+                        DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    ],
+                    onChanged: (v) async {
+                      if (v == null) return;
+                      if (await guard(
+                        ctx,
+                        () => s.api('contents').update(
+                          RecordId.integer(c['id']),
+                          {'customer_id': v},
+                        ),
+                        success: 'Assigned to ${customerNames[v]}',
+                      )) {
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        _reload();
+                      }
+                    },
+                  ),
                 _kv('Campaign', campaignNames[c['campaign_id']] ?? 'None'),
                 _kv('Created by', c['author_email']),
                 _kv('Created', fmtDateTime(c['created'])),
@@ -162,7 +196,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
         const SizedBox(width: 8),
         FilledButton.icon(
           onPressed: () async {
-            if (await showUploadDialog(context)) _reload();
+            if (await showUploadDialog(
+              context,
+              customerId: _customerId == 0 ? null : _customerId,
+            )) {
+              _reload();
+            }
           },
           icon: const Icon(Icons.upload),
           label: const Text('Upload'),
@@ -172,11 +211,27 @@ class _LibraryScreenState extends State<LibraryScreen> {
         future: _f,
         onRetry: _reload,
         builder: (context, d) {
+          final customerNames = {
+            for (final c in d[2]) c['id'] as int: '${c['name']}',
+          };
+          final unassigned = d[0].any((c) => c['customer_id'] == null);
+          // Content is browsed one customer at a time.
+          if (_customerId == null ||
+              (_customerId == 0 && !unassigned) ||
+              (_customerId != 0 && !customerNames.containsKey(_customerId))) {
+            _customerId = customerNames.keys.firstOrNull ?? 0;
+          }
           final campaignNames = {
+            for (final c in d[1])
+              if ((c['customer_id'] ?? 0) == _customerId)
+                c['id'] as int: '${c['name']}',
+          };
+          final allCampaignNames = {
             for (final c in d[1]) c['id'] as int: '${c['name']}',
           };
           final q = _query.toLowerCase();
           final items = d[0].where((c) {
+            if ((c['customer_id'] ?? 0) != _customerId) return false;
             if (_kind != null && c['kind'] != _kind) return false;
             if (_campaignId != null && c['campaign_id'] != _campaignId) {
               return false;
@@ -198,6 +253,34 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    SizedBox(
+                      width: 220,
+                      child: DropdownButtonFormField<int>(
+                        key: ValueKey('lib-customer-$_customerId'),
+                        initialValue: _customerId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Customer',
+                          isDense: true,
+                        ),
+                        items: [
+                          for (final e in customerNames.entries)
+                            DropdownMenuItem(
+                              value: e.key,
+                              child: Text(e.value),
+                            ),
+                          if (unassigned)
+                            const DropdownMenuItem(
+                              value: 0,
+                              child: Text('No customer'),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() {
+                          _customerId = v;
+                          _campaignId = null;
+                        }),
+                      ),
+                    ),
                     for (final k in [null, 'text', 'image', 'video'])
                       ChoiceChip(
                         label: Text(k ?? 'All'),
@@ -207,6 +290,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     SizedBox(
                       width: 220,
                       child: DropdownButtonFormField<int?>(
+                        key: ValueKey('lib-campaign-$_customerId'),
                         initialValue: _campaignId,
                         isExpanded: true,
                         decoration: const InputDecoration(
@@ -244,7 +328,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
               const SizedBox(height: 8),
               Expanded(
                 child: items.isEmpty
-                    ? const Center(child: Text('No content yet.'))
+                    ? Center(
+                        child: Text(
+                          customerNames.isEmpty && !unassigned
+                              ? 'No content yet.'
+                              : 'No content for this customer yet.',
+                        ),
+                      )
                     : GridView.builder(
                         padding: const EdgeInsets.all(16),
                         gridDelegate:
@@ -260,7 +350,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           return Card(
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
-                              onTap: () => _open(c, campaignNames),
+                              onTap: () =>
+                                  _open(c, allCampaignNames, customerNames),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [

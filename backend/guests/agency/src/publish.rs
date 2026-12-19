@@ -182,8 +182,7 @@ async fn publish_one(st: &Settings, id: i64) -> R<Outcome> {
      FROM schedules s JOIN contents c ON c.id = s.content_id \
      JOIN social_accounts a ON a.id = s.social_account_id \
      WHERE s.id = ? AND c.agency_id = s.agency_id AND a.agency_id = s.agency_id \
-     AND NOT EXISTS(SELECT 1 FROM campaigns cp WHERE cp.id = c.campaign_id \
-       AND cp.customer_id IS NOT a.customer_id)",
+     AND (c.customer_id IS NULL OR c.customer_id = a.customer_id)",
     vec![int(id)],
   )
   .await?;
