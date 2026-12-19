@@ -25,4 +25,25 @@ void main() {
     expect(money(0.0005), '\$0.0005');
     expect(toEpoch(fromEpoch(1700000000)), 1700000000);
   });
+
+  test('offers only admin-approved models, in approval order', () {
+    const catalog = [
+      OpenRouterModel('openai/gpt-4o-mini', 'GPT-4o-mini', r'$0.15 in'),
+      OpenRouterModel('anthropic/claude-3.5-haiku', 'Claude 3.5 Haiku', ''),
+      OpenRouterModel('google/gemini-2.5-flash', 'Gemini 2.5 Flash', ''),
+    ];
+    final out = OpenRouterModel.approved(catalog, [
+      'google/gemini-2.5-flash',
+      'openai/gpt-4o-mini',
+      'new/model',
+    ]);
+    expect(out.map((m) => m.id), [
+      'google/gemini-2.5-flash',
+      'openai/gpt-4o-mini',
+      'new/model',
+    ]);
+    expect(out[1].name, 'GPT-4o-mini');
+    expect(out[2].name, 'new/model');
+    expect(OpenRouterModel.approved(catalog, []), isEmpty);
+  });
 }

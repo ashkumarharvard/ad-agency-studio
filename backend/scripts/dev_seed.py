@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Creates verified local dev accounts against a running TrailBase.
 
-Usage: TRAIL=/path/to/trail scripts/dev_seed.py [--password PW] [--base URL]
+Usage: TRAIL=/path/to/trail scripts/dev_seed.py [--password PW] [--base URL] [--depot DIR]
 """
 import argparse
 import json
@@ -33,10 +33,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--password", default="devpassword123")
     parser.add_argument("--base", default="http://127.0.0.1:4000")
+    parser.add_argument("--depot", default=str(ROOT / "traildepot"))
     args = parser.parse_args()
     trail = os.environ.get("TRAIL", "trail")
 
-    subprocess.run([trail, "--depot", str(ROOT / "traildepot"), "user", "change-password",
+    subprocess.run([trail, "--depot", args.depot, "user", "change-password",
                     "admin@localhost", args.password], check=True, capture_output=True)
     status, body = request("POST", f"{args.base}/api/auth/v1/login",
                            {"email": "admin@localhost", "password": args.password})

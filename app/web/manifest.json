@@ -1,11 +1,11 @@
 {
-    "name": "ad_agency_studio",
-    "short_name": "ad_agency_studio",
+    "name": "Ad Agency Studio",
+    "short_name": "Ad Studio",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F9F7EE",
+    "theme_color": "#0B2F6B",
+    "description": "Generative AI fast media: AI asset production for ad agencies.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

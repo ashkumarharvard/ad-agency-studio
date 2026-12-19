@@ -27,6 +27,9 @@ class AppState extends ChangeNotifier {
   Rec? agency;
   bool loading = true;
 
+  /// Models approved by platform admins, per media type, for all agencies.
+  Map<ContentKind, List<String>> approvedModels = {};
+
   /// Bumped on every refresh so open screens reload their data.
   int refreshTick = 0;
 
@@ -43,10 +46,25 @@ class AppState extends ChangeNotifier {
   int? get agencyId => agency?['id'] as int?;
   bool get signedIn => userId != null;
 
-  OpenRouterService? get openRouter {
-    final key = agency?['openrouter_key'] as String?;
-    if (key == null || key.isEmpty) return null;
-    return OpenRouterService(key);
+  /// OpenRouter client for a customer's own key (each customer is billed separately by
+  /// OpenRouter). Null when the customer has no key yet.
+  Future<OpenRouterService?> openRouterFor(int customerId) async {
+    final r = await api('customer_keys_view')
+        .read(RecordId.integer(customerId));
+    final key = '${r['openrouter_key'] ?? ''}'.trim();
+    return key.isEmpty ? null : OpenRouterService(key);
+  }
+
+  Future<void> loadApprovedModels() async {
+    final rows = await listAll('model_filters', order: ['model_id']);
+    approvedModels = {
+      for (final k in ContentKind.values)
+        k: [
+          for (final r in rows)
+            if (r['kind'] == k.name) '${r['model_id']}',
+        ],
+    };
+    notifyListeners();
   }
 
   RecordApi api(String name) => client.records(name);
@@ -77,8 +95,10 @@ class AppState extends ChangeNotifier {
     if (t == null) {
       _prefs?.remove(_tokensKey);
     } else {
-      _prefs?.setString(_tokensKey,
-          jsonEncode({'auth': t.auth, 'refresh': t.refresh, 'csrf': t.csrf}));
+      _prefs?.setString(
+        _tokensKey,
+        jsonEncode({'auth': t.auth, 'refresh': t.refresh, 'csrf': t.csrf}),
+      );
     }
   }
 
@@ -104,6 +124,7 @@ class AppState extends ChangeNotifier {
     agencies = [];
     pendingInvites = [];
     agency = null;
+    approvedModels = {};
     notifyListeners();
   }
 
@@ -124,18 +145,22 @@ class AppState extends ChangeNotifier {
     agencies = await listAll('agencies', order: ['name']);
     final invites = await listAll('invites');
     pendingInvites = invites
-        .where((i) =>
-            i['accepted'] == 0 &&
-            '${i['email']}'.toLowerCase() == email.toLowerCase())
+        .where(
+          (i) =>
+              i['accepted'] == 0 &&
+              '${i['email']}'.toLowerCase() == email.toLowerCase(),
+        )
         .toList();
     final prevId = agency?['id'] ?? _prefs?.getInt('agency_id');
     final selectable = isAdmin
         ? agencies
         : agencies
-            .where((a) => memberships.any((m) => m['agency_id'] == a['id']))
-            .toList();
-    agency = selectable.where((a) => a['id'] == prevId).firstOrNull ??
+              .where((a) => memberships.any((m) => m['agency_id'] == a['id']))
+              .toList();
+    agency =
+        selectable.where((a) => a['id'] == prevId).firstOrNull ??
         (isAdmin ? null : selectable.firstOrNull);
+    await loadApprovedModels();
     refreshTick++;
     notifyListeners();
   }
@@ -188,12 +213,18 @@ class AppState extends ChangeNotifier {
   }
 
   List<FilterBase> agencyFilter() => [
-        Filter(column: 'agency_id', value: '$agencyId'),
-      ];
+    Filter(column: 'agency_id', value: '$agencyId'),
+  ];
 
   /// Downloads a file column with the user's auth headers.
-  Future<List<int>> downloadFile(String apiName, Object id, String column) async {
-    final resp = await client.fetch('/api/records/v1/$apiName/$id/file/$column');
+  Future<List<int>> downloadFile(
+    String apiName,
+    Object id,
+    String column,
+  ) async {
+    final resp = await client.fetch(
+      '/api/records/v1/$apiName/$id/file/$column',
+    );
     return resp.bodyBytes;
   }
 
@@ -214,7 +245,7 @@ class AppState extends ChangeNotifier {
 
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child})
-      : super(notifier: state);
+    : super(notifier: state);
 
   static AppState of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
