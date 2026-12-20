@@ -173,94 +173,85 @@ class _UploadDialogState extends State<_UploadDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Upload your own content'),
-      content: SizedBox(
+      content: DialogForm(
         width: 520,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SegmentedButton<ContentKind>(
-                segments: const [
-                  ButtonSegment(
-                    value: ContentKind.text,
-                    icon: Icon(Icons.notes),
-                    label: Text('Text'),
-                  ),
-                  ButtonSegment(
-                    value: ContentKind.image,
-                    icon: Icon(Icons.image_outlined),
-                    label: Text('Image'),
-                  ),
-                  ButtonSegment(
-                    value: ContentKind.video,
-                    icon: Icon(Icons.movie_outlined),
-                    label: Text('Video'),
-                  ),
-                ],
-                selected: {_kind},
-                onSelectionChanged: _busy
-                    ? null
-                    : (v) => setState(() {
-                        _kind = v.first;
-                        _bytes = null;
-                        _fileName = null;
-                      }),
+        children: [
+          SegmentedButton<ContentKind>(
+            segments: const [
+              ButtonSegment(
+                value: ContentKind.text,
+                icon: Icon(Icons.notes),
+                label: Text('Text'),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _title,
-                decoration: const InputDecoration(
-                  labelText: 'Title or description',
-                ),
+              ButtonSegment(
+                value: ContentKind.image,
+                icon: Icon(Icons.image_outlined),
+                label: Text('Image'),
               ),
-              const SizedBox(height: 12),
-              CustomerCampaignPicker(
-                customers: widget.customers,
-                campaigns: widget.campaigns,
-                customerId: _customerId,
-                campaignId: _campaignId,
-                enabled: !_busy,
-                onChanged: (cu, ca) => setState(() {
-                  _customerId = cu;
-                  _campaignId = ca;
-                }),
-              ),
-              const SizedBox(height: 12),
-              if (_kind == ContentKind.text)
-                TextField(
-                  controller: _text,
-                  minLines: 5,
-                  maxLines: 12,
-                  decoration: const InputDecoration(
-                    labelText: 'Text',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              Row(
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _pick,
-                    icon: const Icon(Icons.upload_file),
-                    label: Text(
-                      _kind == ContentKind.text
-                          ? 'Load from .txt file'
-                          : 'Choose ${_kind.name} file',
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  if (_fileName != null)
-                    Expanded(
-                      child: Text(
-                        '$_fileName (${(_bytes!.length / 1024 / 1024).toStringAsFixed(2)} MB)',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
+              ButtonSegment(
+                value: ContentKind.video,
+                icon: Icon(Icons.movie_outlined),
+                label: Text('Video'),
               ),
             ],
+            selected: {_kind},
+            onSelectionChanged: _busy
+                ? null
+                : (v) => setState(() {
+                    _kind = v.first;
+                    _bytes = null;
+                    _fileName = null;
+                  }),
           ),
-        ),
+          TextField(
+            controller: _title,
+            decoration: const InputDecoration(
+              labelText: 'Title or description',
+            ),
+          ),
+          CustomerCampaignPicker(
+            customers: widget.customers,
+            campaigns: widget.campaigns,
+            customerId: _customerId,
+            campaignId: _campaignId,
+            enabled: !_busy,
+            onChanged: (cu, ca) => setState(() {
+              _customerId = cu;
+              _campaignId = ca;
+            }),
+          ),
+          if (_kind == ContentKind.text)
+            TextField(
+              controller: _text,
+              minLines: 5,
+              maxLines: 12,
+              decoration: const InputDecoration(
+                labelText: 'Text',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _pick,
+                icon: const Icon(Icons.upload_file),
+                label: Text(
+                  _kind == ContentKind.text
+                      ? 'Load from .txt file'
+                      : 'Choose ${_kind.name} file',
+                ),
+              ),
+              const SizedBox(width: 12),
+              if (_fileName != null)
+                Expanded(
+                  child: Text(
+                    '$_fileName (${(_bytes!.length / 1024 / 1024).toStringAsFixed(2)} MB)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
       actions: [
         TextButton(

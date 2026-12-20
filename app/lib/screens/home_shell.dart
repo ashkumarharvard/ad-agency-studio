@@ -362,6 +362,7 @@ class _HomeShellState extends State<HomeShell> {
           child: Row(
             children: [
               NavigationRail(
+                scrollable: true,
                 selectedIndex: railIndex < 0 ? null : railIndex,
                 labelType: NavigationRailLabelType.all,
                 groupAlignment: -1,

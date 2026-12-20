@@ -61,90 +61,83 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
 
           return AlertDialog(
             title: Text(c == null ? 'New campaign' : 'Edit campaign'),
-            content: SizedBox(
+            content: DialogForm(
               width: 520,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: customerId,
+                  decoration: const InputDecoration(labelText: 'Customer'),
+                  items: [
+                    for (final cu in customers)
+                      DropdownMenuItem(
+                        value: cu['id'] as int,
+                        child: Text('${cu['name']}'),
+                      ),
+                  ],
+                  onChanged: (v) => set(() => customerId = v!),
+                ),
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Campaign name'),
+                ),
+                TextField(
+                  controller: objective,
+                  minLines: 3,
+                  maxLines: 6,
+                  decoration: const InputDecoration(
+                    labelText: 'Objective',
+                    helperText:
+                        'Added as context to every generation in this campaign',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Creative brief (optional)'),
+                  subtitle: const Text(
+                    'Also added to every generation in this campaign',
+                  ),
+                  initiallyExpanded: brief.values.any((t) => t.text.isNotEmpty),
                   children: [
-                    DropdownButtonFormField<int>(
-                      initialValue: customerId,
-                      decoration: const InputDecoration(labelText: 'Customer'),
-                      items: [
-                        for (final cu in customers)
-                          DropdownMenuItem(
-                            value: cu['id'] as int,
-                            child: Text('${cu['name']}'),
+                    for (final MapEntry(key: k, value: (label, hint))
+                        in _briefFields.entries)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: TextField(
+                          controller: brief[k],
+                          maxLines: null,
+                          decoration: InputDecoration(
+                            labelText: label,
+                            hintText: hint,
                           ),
-                      ],
-                      onChanged: (v) => set(() => customerId = v!),
-                    ),
-                    TextField(
-                      controller: name,
-                      decoration: const InputDecoration(
-                        labelText: 'Campaign name',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: objective,
-                      minLines: 3,
-                      maxLines: 6,
-                      decoration: const InputDecoration(
-                        labelText: 'Objective',
-                        helperText: 'Added as context to every generation in this campaign',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      title: const Text('Creative brief (optional)'),
-                      subtitle: const Text(
-                        'Also added to every generation in this campaign',
-                      ),
-                      initiallyExpanded: brief.values.any(
-                        (t) => t.text.isNotEmpty,
-                      ),
-                      children: [
-                        for (final MapEntry(key: k, value: (label, hint))
-                            in _briefFields.entries)
-                          TextField(
-                            controller: brief[k],
-                            maxLines: null,
-                            decoration: InputDecoration(
-                              labelText: label,
-                              hintText: hint,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String>(
-                      initialValue: status,
-                      decoration: const InputDecoration(labelText: 'Status'),
-                      items: [
-                        for (final v in ['draft', 'active', 'completed'])
-                          DropdownMenuItem(value: v, child: Text(v)),
-                      ],
-                      onChanged: (v) => set(() => status = v!),
-                    ),
-                    Row(
-                      children: [
-                        TextButton.icon(
-                          onPressed: () => pick(true),
-                          icon: const Icon(Icons.event),
-                          label: Text('Start: ${fmtDate(start)}'),
                         ),
-                        TextButton.icon(
-                          onPressed: () => pick(false),
-                          icon: const Icon(Icons.event),
-                          label: Text('End: ${fmtDate(end)}'),
-                        ),
-                      ],
+                      ),
+                  ],
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: status,
+                  decoration: const InputDecoration(labelText: 'Status'),
+                  items: [
+                    for (final v in ['draft', 'active', 'completed'])
+                      DropdownMenuItem(value: v, child: Text(v)),
+                  ],
+                  onChanged: (v) => set(() => status = v!),
+                ),
+                Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => pick(true),
+                      icon: const Icon(Icons.event),
+                      label: Text('Start: ${fmtDate(start)}'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => pick(false),
+                      icon: const Icon(Icons.event),
+                      label: Text('End: ${fmtDate(end)}'),
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
             actions: [
               TextButton(
@@ -219,8 +212,8 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
                 ? const Text(
                     'No artists in this agency yet. Invite them from Team.',
                   )
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
+                : ListView(
+                    shrinkWrap: true,
                     children: [
                       for (final a in artists)
                         CheckboxListTile(

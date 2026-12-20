@@ -113,182 +113,171 @@ Future<bool> showScheduleDialog(
       builder: (ctx, set) {
         return AlertDialog(
           title: const Text('Schedule post'),
-          scrollable: true,
-          content: SizedBox(
+          content: DialogForm(
             width: 480,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (content == null)
-                  TextField(
-                    controller: find,
-                    decoration: InputDecoration(
-                      labelText: 'Paste or type to find content',
-                      hintText: 'Content #12, or words from the prompt',
-                      helperText: findHelp,
-                      suffixIcon: IconButton(
-                        tooltip: 'Paste',
-                        icon: const Icon(Icons.content_paste),
-                        onPressed: () async {
-                          final d = await Clipboard.getData('text/plain');
-                          final t = d?.text;
-                          if (t == null) return;
-                          find.text = t;
-                          set(() => findContent(t));
-                        },
-                      ),
-                    ),
-                    onChanged: (v) => set(() => findContent(v)),
-                  ),
-                DropdownButtonFormField<int>(
-                  key: ValueKey('content-$contentId'),
-                  initialValue: contentId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Content'),
-                  items: [
-                    for (final c in contents)
-                      DropdownMenuItem(
-                        value: c['id'] as int,
-                        child: Text(
-                          '#${c['id']} ${customerName(c['customer_id'])} · ${c['kind']}: ${c['prompt']}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) => set(() {
-                    choose(v);
-                    find.clear();
-                    findHelp = null;
-                  }),
-                ),
-                if (contentId != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: SizedBox(
-                      height: 160,
-                      width: double.infinity,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: ContentMedia(
-                          key: ValueKey('preview-$contentId'),
-                          content: contents.firstWhere(
-                            (c) => c['id'] == contentId,
-                          ),
-                          thumbnail: true,
-                        ),
-                      ),
-                    ),
-                  ),
-                DropdownButtonFormField<int>(
-                  key: ValueKey(contentId),
-                  initialValue: accountId,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: 'Social account',
-                    helperText: accountsFor(contentId).isEmpty
-                        ? 'This campaign\'s customer has no social accounts yet.'
-                        : null,
-                  ),
-                  items: [
-                    for (final a in accountsFor(contentId))
-                      DropdownMenuItem(
-                        value: a['id'] as int,
-                        child: Row(
-                          children: [
-                            Icon(platformIcons[a['platform']], size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                '${customerName(a['customer_id'])} · ${a['platform']} · ${a['account_name']}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) => set(() => accountId = pickedAccountId = v),
-                ),
-                DropdownButtonFormField<int?>(
-                  key: ValueKey('sched-campaign-$contentId'),
-                  initialValue: campaignId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Campaign (optional)',
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: null,
-                      child: Text('No campaign'),
-                    ),
-                    for (final c in campaignsFor(contentId))
-                      DropdownMenuItem(
-                        value: c['id'] as int,
-                        child: Text(
-                          '${c['name']}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) => set(() => campaignId = v),
-                ),
+            children: [
+              if (content == null)
                 TextField(
-                  controller: caption,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(labelText: 'Caption'),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    TextButton.icon(
-                      icon: const Icon(Icons.event),
-                      label: Text(fmtDate(toEpoch(when))),
+                  controller: find,
+                  decoration: InputDecoration(
+                    labelText: 'Paste or type to find content',
+                    hintText: 'Content #12, or words from the prompt',
+                    helperText: findHelp,
+                    suffixIcon: IconButton(
+                      tooltip: 'Paste',
+                      icon: const Icon(Icons.content_paste),
                       onPressed: () async {
-                        final d = await showDatePicker(
-                          context: ctx,
-                          initialDate: when,
-                          firstDate: DateTime(now.year, now.month, now.day),
-                          lastDate: DateTime(now.year + 2),
-                        );
-                        if (d != null) {
-                          set(
-                            () => when = DateTime(
-                              d.year,
-                              d.month,
-                              d.day,
-                              when.hour,
-                              when.minute,
-                            ),
-                          );
-                        }
+                        final d = await Clipboard.getData('text/plain');
+                        final t = d?.text;
+                        if (t == null) return;
+                        find.text = t;
+                        set(() => findContent(t));
                       },
                     ),
-                    TextButton.icon(
-                      icon: const Icon(Icons.schedule),
-                      label: Text(TimeOfDay.fromDateTime(when).format(ctx)),
-                      onPressed: () async {
-                        final t = await showTimePicker(
-                          context: ctx,
-                          initialTime: TimeOfDay.fromDateTime(when),
-                        );
-                        if (t != null) {
-                          set(
-                            () => when = DateTime(
-                              when.year,
-                              when.month,
-                              when.day,
-                              t.hour,
-                              t.minute,
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                  ],
+                  ),
+                  onChanged: (v) => set(() => findContent(v)),
                 ),
-              ],
-            ),
+              DropdownButtonFormField<int>(
+                key: ValueKey('content-$contentId'),
+                initialValue: contentId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Content'),
+                items: [
+                  for (final c in contents)
+                    DropdownMenuItem(
+                      value: c['id'] as int,
+                      child: Text(
+                        '#${c['id']} ${customerName(c['customer_id'])} · ${c['kind']}: ${c['prompt']}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => set(() {
+                  choose(v);
+                  find.clear();
+                  findHelp = null;
+                }),
+              ),
+              if (contentId != null)
+                SizedBox(
+                  height: 160,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: ContentMedia(
+                      key: ValueKey('preview-$contentId'),
+                      content: contents.firstWhere((c) => c['id'] == contentId),
+                      thumbnail: true,
+                    ),
+                  ),
+                ),
+              DropdownButtonFormField<int>(
+                key: ValueKey(contentId),
+                initialValue: accountId,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: 'Social account',
+                  helperText: accountsFor(contentId).isEmpty
+                      ? 'This campaign\'s customer has no social accounts yet.'
+                      : null,
+                ),
+                items: [
+                  for (final a in accountsFor(contentId))
+                    DropdownMenuItem(
+                      value: a['id'] as int,
+                      child: Row(
+                        children: [
+                          Icon(platformIcons[a['platform']], size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${customerName(a['customer_id'])} · ${a['platform']} · ${a['account_name']}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                onChanged: (v) => set(() => accountId = pickedAccountId = v),
+              ),
+              DropdownButtonFormField<int?>(
+                key: ValueKey('sched-campaign-$contentId'),
+                initialValue: campaignId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Campaign (optional)',
+                ),
+                items: [
+                  const DropdownMenuItem(
+                    value: null,
+                    child: Text('No campaign'),
+                  ),
+                  for (final c in campaignsFor(contentId))
+                    DropdownMenuItem(
+                      value: c['id'] as int,
+                      child: Text(
+                        '${c['name']}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => set(() => campaignId = v),
+              ),
+              TextField(
+                controller: caption,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(labelText: 'Caption'),
+              ),
+              Row(
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.event),
+                    label: Text(fmtDate(toEpoch(when))),
+                    onPressed: () async {
+                      final d = await showDatePicker(
+                        context: ctx,
+                        initialDate: when,
+                        firstDate: DateTime(now.year, now.month, now.day),
+                        lastDate: DateTime(now.year + 2),
+                      );
+                      if (d != null) {
+                        set(
+                          () => when = DateTime(
+                            d.year,
+                            d.month,
+                            d.day,
+                            when.hour,
+                            when.minute,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.schedule),
+                    label: Text(TimeOfDay.fromDateTime(when).format(ctx)),
+                    onPressed: () async {
+                      final t = await showTimePicker(
+                        context: ctx,
+                        initialTime: TimeOfDay.fromDateTime(when),
+                      );
+                      if (t != null) {
+                        set(
+                          () => when = DateTime(
+                            when.year,
+                            when.month,
+                            when.day,
+                            t.hour,
+                            t.minute,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ],
           ),
           actions: [
             TextButton(

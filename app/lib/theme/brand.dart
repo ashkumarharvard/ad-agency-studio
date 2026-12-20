@@ -210,6 +210,18 @@ abstract final class Brand {
         unselectedLabelColor: charcoal,
       ),
       dividerTheme: DividerThemeData(color: scheme.outlineVariant),
+      // Desktop scrollbars stay visible so users can tell a pane scrolls.
+      scrollbarTheme: ScrollbarThemeData(
+        thumbVisibility: const WidgetStatePropertyAll(true),
+        thickness: const WidgetStatePropertyAll(8),
+        radius: const Radius.circular(4),
+        thumbColor: WidgetStateProperty.resolveWith(
+          (s) =>
+              s.contains(WidgetState.dragged) || s.contains(WidgetState.hovered)
+              ? charcoal
+              : charcoal.withValues(alpha: 0.5),
+        ),
+      ),
       listTileTheme: ListTileThemeData(shape: shape),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
