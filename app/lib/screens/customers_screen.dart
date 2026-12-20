@@ -63,86 +63,78 @@ class _CustomersScreenState extends State<CustomersScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(c == null ? 'New customer' : 'Edit customer'),
-        content: SizedBox(
-          width: 460,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
+        content: DialogForm(
+          children: [
+            TextField(
+              controller: name,
+              decoration: const InputDecoration(labelText: 'Customer name'),
+            ),
+            TextField(
+              controller: notes,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(labelText: 'Notes'),
+            ),
+            TextField(
+              controller: brandGuidelines,
+              minLines: 2,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'Brand guidelines (optional)',
+                helperText: 'Voice, colors, products, do\'s and don\'ts. Added as context to every generation for this customer.',
+                helperMaxLines: 3,
+              ),
+            ),
+            for (final (ctl, label, type) in [
+              (contactName, 'Contact name', TextInputType.name),
+              (contactEmail, 'Contact email', TextInputType.emailAddress),
+              (contactPhone, 'Contact phone', TextInputType.phone),
+            ])
               TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'Customer name'),
+                controller: ctl,
+                keyboardType: type,
+                decoration: InputDecoration(labelText: '$label (optional)'),
               ),
-              TextField(
-                controller: notes,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Notes'),
+            TextField(
+              controller: orKey,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: 'OpenRouter API key',
+                helperText: savedHint('openrouter_key') ?? "The customer's own key from openrouter.ai/settings/keys. Generations for this customer are billed to it. Set a spend limit on the key.",
+                helperMaxLines: 3,
               ),
-              TextField(
-                controller: brandGuidelines,
-                minLines: 2,
-                maxLines: 5,
-                decoration: const InputDecoration(
-                  labelText: 'Brand guidelines (optional)',
-                  helperText: 'Voice, colors, products, do\'s and don\'ts. Added as context to every generation for this customer.',
-                  helperMaxLines: 3,
-                ),
+            ),
+            Text(
+              "This customer's developer apps, used to connect its Facebook, Instagram and TikTok accounts.",
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            TextField(
+              controller: fbId,
+              decoration: const InputDecoration(labelText: 'Meta app ID'),
+            ),
+            TextField(
+              controller: fbSecret,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: 'Meta app secret',
+                helperText: savedHint('facebook_app_secret'),
+                helperMaxLines: 2,
               ),
-              for (final (ctl, label, type) in [
-                (contactName, 'Contact name', TextInputType.name),
-                (contactEmail, 'Contact email', TextInputType.emailAddress),
-                (contactPhone, 'Contact phone', TextInputType.phone),
-              ])
-                TextField(
-                  controller: ctl,
-                  keyboardType: type,
-                  decoration: InputDecoration(labelText: '$label (optional)'),
-                ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: orKey,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'OpenRouter API key',
-                  helperText: savedHint('openrouter_key') ?? "The customer's own key from openrouter.ai/settings/keys. Generations for this customer are billed to it. Set a spend limit on the key.",
-                  helperMaxLines: 3,
-                ),
+            ),
+            TextField(
+              controller: ttKey,
+              decoration: const InputDecoration(labelText: 'TikTok client key'),
+            ),
+            TextField(
+              controller: ttSecret,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: 'TikTok client secret',
+                helperText: savedHint('tiktok_client_secret'),
+                helperMaxLines: 2,
               ),
-              const SizedBox(height: 16),
-              Text(
-                "This customer's developer apps, used to connect its Facebook, Instagram and TikTok accounts.",
-                style: Theme.of(ctx).textTheme.bodySmall,
-              ),
-              TextField(
-                controller: fbId,
-                decoration: const InputDecoration(labelText: 'Meta app ID'),
-              ),
-              TextField(
-                controller: fbSecret,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'Meta app secret',
-                  helperText: savedHint('facebook_app_secret'),
-                  helperMaxLines: 2,
-                ),
-              ),
-              TextField(
-                controller: ttKey,
-                decoration: const InputDecoration(
-                  labelText: 'TikTok client key',
-                ),
-              ),
-              TextField(
-                controller: ttSecret,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'TikTok client secret',
-                  helperText: savedHint('tiktok_client_secret'),
-                  helperMaxLines: 2,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
         actions: [
           TextButton(

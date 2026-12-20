@@ -221,7 +221,7 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
                     onSelectionChanged: (v) =>
                         setState(() => _platform = v.first),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                 ],
                 TextField(
                   controller: _title,
@@ -235,7 +235,7 @@ class _AnnouncementsDialogState extends State<AnnouncementsDialog> {
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 TextField(
                   controller: _body,
                   maxLength: 5000,

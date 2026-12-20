@@ -57,69 +57,58 @@ class _AdminScreenState extends State<AdminScreen> {
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
           title: Text(agency == null ? 'Create agency' : 'Edit agency'),
-          content: SizedBox(
+          content: DialogForm(
             width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: name,
-                    decoration: const InputDecoration(labelText: 'Agency name'),
-                  ),
-                  TextField(
-                    controller: contactName,
-                    decoration: const InputDecoration(
-                      labelText: 'Contact name (optional)',
-                    ),
-                  ),
-                  TextField(
-                    controller: contactEmail,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Contact email (optional)',
-                    ),
-                  ),
-                  TextField(
-                    controller: contactPhone,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Contact phone (optional)',
-                    ),
-                  ),
-                  TextField(
-                    controller: fee,
-                    decoration: const InputDecoration(
-                      labelText: 'Monthly fee (USD)',
-                    ),
-                  ),
-                  TextField(
-                    controller: price,
-                    decoration: const InputDecoration(
-                      labelText: 'Stripe price ID (optional)',
-                      helperText: 'Leave empty to use the platform price from Platform settings.',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: status,
-                    decoration: const InputDecoration(
-                      labelText: 'Subscription status',
-                    ),
-                    items: [
-                      for (final v in [
-                        'trial',
-                        'active',
-                        'past_due',
-                        'cancelled',
-                      ])
-                        DropdownMenuItem(value: v, child: Text(v)),
-                    ],
-                    onChanged: (v) => set(() => status = v!),
-                  ),
-                ],
+            children: [
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(labelText: 'Agency name'),
               ),
-            ),
+              TextField(
+                controller: contactName,
+                decoration: const InputDecoration(
+                  labelText: 'Contact name (optional)',
+                ),
+              ),
+              TextField(
+                controller: contactEmail,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Contact email (optional)',
+                ),
+              ),
+              TextField(
+                controller: contactPhone,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Contact phone (optional)',
+                ),
+              ),
+              TextField(
+                controller: fee,
+                decoration: const InputDecoration(
+                  labelText: 'Monthly fee (USD)',
+                ),
+              ),
+              TextField(
+                controller: price,
+                decoration: const InputDecoration(
+                  labelText: 'Stripe price ID (optional)',
+                  helperText: 'Leave empty to use the platform price from Platform settings.',
+                ),
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: status,
+                decoration: const InputDecoration(
+                  labelText: 'Subscription status',
+                ),
+                items: [
+                  for (final v in ['trial', 'active', 'past_due', 'cancelled'])
+                    DropdownMenuItem(value: v, child: Text(v)),
+                ],
+                onChanged: (v) => set(() => status = v!),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -164,30 +153,27 @@ class _AdminScreenState extends State<AdminScreen> {
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
           title: Text('Enroll manager for ${agency['name']}'),
-          content: SizedBox(
+          content: DialogForm(
             width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+            children: [
+              TextField(
+                controller: email,
+                decoration: const InputDecoration(labelText: 'Manager email'),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: createAccount,
+                onChanged: (v) => set(() => createAccount = v!),
+                title: const Text('Create login with temporary password'),
+              ),
+              if (createAccount)
                 TextField(
-                  controller: email,
-                  decoration: const InputDecoration(labelText: 'Manager email'),
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: createAccount,
-                  onChanged: (v) => set(() => createAccount = v!),
-                  title: const Text('Create login with temporary password'),
-                ),
-                if (createAccount)
-                  TextField(
-                    controller: password,
-                    decoration: const InputDecoration(
-                      labelText: 'Temporary password (min 8 chars)',
-                    ),
+                  controller: password,
+                  decoration: const InputDecoration(
+                    labelText: 'Temporary password (min 8 chars)',
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
           actions: [
             TextButton(

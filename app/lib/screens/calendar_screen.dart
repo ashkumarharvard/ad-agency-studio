@@ -429,9 +429,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         builder: (c, set) => AlertDialog(
           title: Text(resubmit ? 'Edit and resubmit' : 'Edit post'),
           scrollable: true,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+          content: DialogForm(
             children: [
               if (x['review_note'] != null && resubmit)
                 Text('Manager: ${x['review_note']}'),
@@ -440,7 +438,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 maxLines: 4,
                 decoration: const InputDecoration(labelText: 'Caption'),
               ),
-              const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 children: [

@@ -70,51 +70,47 @@ class _SocialScreenState extends State<SocialScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
           title: Text(a == null ? 'Add social account' : 'Edit social account'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: platform,
-                  decoration: const InputDecoration(labelText: 'Platform'),
-                  items: [
-                    for (final p in ['facebook', 'instagram', 'tiktok'])
-                      DropdownMenuItem(
-                        value: p,
-                        child: Row(
-                          children: [
-                            Icon(platformIcons[p], size: 18),
-                            const SizedBox(width: 8),
-                            Text(p),
-                          ],
-                        ),
+          content: DialogForm(
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: platform,
+                decoration: const InputDecoration(labelText: 'Platform'),
+                items: [
+                  for (final p in ['facebook', 'instagram', 'tiktok'])
+                    DropdownMenuItem(
+                      value: p,
+                      child: Row(
+                        children: [
+                          Icon(platformIcons[p], size: 18),
+                          const SizedBox(width: 8),
+                          Text(p),
+                        ],
                       ),
-                  ],
-                  onChanged: (v) => set(() => platform = v!),
+                    ),
+                ],
+                onChanged: (v) => set(() => platform = v!),
+              ),
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(
+                  labelText: 'Display name (e.g. client brand page)',
                 ),
-                TextField(
-                  controller: name,
-                  decoration: const InputDecoration(
-                    labelText: 'Display name (e.g. client brand page)',
-                  ),
+              ),
+              TextField(
+                controller: ext,
+                decoration: InputDecoration(labelText: _idHelp[platform]),
+              ),
+              TextField(
+                controller: token,
+                obscureText: true,
+                decoration: InputDecoration(
+                  labelText: _tokenHelp[platform],
+                  helperText: tokenSaved
+                      ? 'Saved. Leave empty to keep it, or paste a new token to replace it.'
+                      : null,
                 ),
-                TextField(
-                  controller: ext,
-                  decoration: InputDecoration(labelText: _idHelp[platform]),
-                ),
-                TextField(
-                  controller: token,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: _tokenHelp[platform],
-                    helperText: tokenSaved
-                        ? 'Saved. Leave empty to keep it, or paste a new token to replace it.'
-                        : null,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
           actions: [
             TextButton(

@@ -167,6 +167,39 @@ class PageScaffold extends StatelessWidget {
   }
 }
 
+/// Dialog form body: scrolls when taller than the dialog, spaces fields evenly
+/// and keeps the desktop scrollbar clear of the fields. Inside an
+/// `AlertDialog(scrollable: true)` it leaves scrolling to the dialog.
+class DialogForm extends StatelessWidget {
+  final double width;
+  final double spacing;
+  final List<Widget> children;
+
+  const DialogForm({
+    super.key,
+    required this.children,
+    this.width = 460,
+    this.spacing = 16,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const padding = EdgeInsets.only(top: 8, right: 16, bottom: 4);
+    final fields = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: spacing,
+      children: children,
+    );
+    return SizedBox(
+      width: width,
+      child: Scrollable.maybeOf(context) != null
+          ? Padding(padding: padding, child: fields)
+          : SingleChildScrollView(padding: padding, child: fields),
+    );
+  }
+}
+
 class StatCard extends StatelessWidget {
   final String label;
   final String value;

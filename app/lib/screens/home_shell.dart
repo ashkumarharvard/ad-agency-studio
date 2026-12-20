@@ -361,30 +361,35 @@ class _HomeShellState extends State<HomeShell> {
           top: false,
           child: Row(
             children: [
-              NavigationRail(
-                selectedIndex: railIndex < 0 ? null : railIndex,
-                labelType: NavigationRailLabelType.all,
-                groupAlignment: -1,
-                leading: hasMore
-                    ? Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: IconButton(
-                          tooltip: 'All pages',
-                          color: Brand.navForeground,
-                          icon: const Icon(Icons.menu),
-                          onPressed: () => _scaffold.currentState?.openDrawer(),
-                        ),
-                      )
-                    : null,
-                onDestinationSelected: (i) => _go(bar[i]),
-                destinations: [
-                  for (final d in bar)
-                    NavigationRailDestination(
-                      icon: Icon(d.icon),
-                      selectedIcon: Icon(d.selectedIcon),
-                      label: Text(d.label),
-                    ),
-                ],
+              // The rail scrolls on its own, not with the page's primary scroll view.
+              PrimaryScrollController.none(
+                child: NavigationRail(
+                  scrollable: true,
+                  selectedIndex: railIndex < 0 ? null : railIndex,
+                  labelType: NavigationRailLabelType.all,
+                  groupAlignment: -1,
+                  leading: hasMore
+                      ? Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: IconButton(
+                            tooltip: 'All pages',
+                            color: Brand.navForeground,
+                            icon: const Icon(Icons.menu),
+                            onPressed: () =>
+                                _scaffold.currentState?.openDrawer(),
+                          ),
+                        )
+                      : null,
+                  onDestinationSelected: (i) => _go(bar[i]),
+                  destinations: [
+                    for (final d in bar)
+                      NavigationRailDestination(
+                        icon: Icon(d.icon),
+                        selectedIcon: Icon(d.selectedIcon),
+                        label: Text(d.label),
+                      ),
+                  ],
+                ),
               ),
               Expanded(child: body),
             ],
