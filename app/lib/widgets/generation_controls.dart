@@ -30,7 +30,7 @@ class GenerationControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     Widget label(String text, [String? help]) => Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 6),
+      padding: const EdgeInsets.only(top: 16, bottom: 8),
       child: Row(
         children: [
           Text(text, style: theme.textTheme.labelLarge),
@@ -90,7 +90,7 @@ class GenerationControls extends StatelessWidget {
     );
 
     Widget pair(Widget a, Widget? b) => Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 16),
       child: Row(
         children: [
           Expanded(child: a),

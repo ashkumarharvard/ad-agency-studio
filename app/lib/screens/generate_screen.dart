@@ -795,7 +795,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
             border: OutlineInputBorder(),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         AttachmentBar(
           attachment: _attachment,
           customerId: _customerId,

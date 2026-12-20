@@ -56,7 +56,7 @@ class CustomerCampaignPicker extends StatelessWidget {
                 )
               : null,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         DropdownButtonFormField<int?>(
           key: ValueKey('campaign-$customerId-$campaignId'),
           initialValue: campaignId,
