@@ -428,6 +428,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
           title: Text(resubmit ? 'Edit and resubmit' : 'Edit post'),
+          scrollable: true,
           content: DialogForm(
             children: [
               if (x['review_note'] != null && resubmit)
