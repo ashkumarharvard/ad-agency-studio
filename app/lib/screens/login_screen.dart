@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:trailbase/trailbase.dart';
 
 import '../state/app_state.dart';
 import '../theme/brand.dart';
@@ -35,10 +36,36 @@ class _LoginScreenState extends State<LoginScreen> {
         await state.login(_email.text, _password.text);
       }
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (mounted) {
+        showError(context, _register ? _registerError(e) : _loginError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  static const _askManager =
+      'Ask your manager to create your login from the Team page.';
+
+  Object _registerError(Object e) {
+    if (e is! HttpException) return e;
+    return switch (e.status) {
+      424 =>
+        'Sign-up needs a verification email, but this server can\'t send email yet. $_askManager',
+      409 =>
+        'A sign-up for this email is already waiting for verification. Check your inbox, '
+            'or $_askManager',
+      403 => 'Self sign-up is turned off on this server. $_askManager',
+      _ => e,
+    };
+  }
+
+  Object _loginError(Object e) {
+    if (e is HttpException && e.status == 401) {
+      return 'Wrong email or password. If you just created an account, verify your email first, '
+          'or $_askManager';
+    }
+    return e;
   }
 
   @override

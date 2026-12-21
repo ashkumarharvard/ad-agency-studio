@@ -14,6 +14,7 @@ class TeamScreen extends StatefulWidget {
 class _TeamScreenState extends State<TeamScreen> {
   late Future<List<List<Rec>>> _f = _load();
   final _email = TextEditingController();
+  final _password = TextEditingController();
 
   Future<List<List<Rec>>> _load() {
     final s = AppScope.read(context);
@@ -27,18 +28,70 @@ class _TeamScreenState extends State<TeamScreen> {
 
   Future<void> _invite() async {
     final s = AppScope.read(context);
-    final ok = await guard(context, () async {
-      await s.api('invites').create({
-        'agency_id': s.agencyId,
-        'email': _email.text.trim(),
-        'role': 'artist',
-        'invited_by': s.userId,
-      });
-    }, success: 'Artist invited');
+    final password = _password.text;
+    final ok = await guard(
+      context,
+      () async {
+        await s.api('invites').create({
+          'agency_id': s.agencyId,
+          'email': _email.text.trim(),
+          'role': 'artist',
+          'invited_by': s.userId,
+        });
+        if (password.isNotEmpty) {
+          await s.createArtistLogin(_email.text, password);
+        }
+      },
+      success: password.isEmpty ? 'Artist invited' : 'Artist invited with a login. Share the email and temporary password with them.',
+    );
     if (ok) {
       _email.clear();
-      _reload();
+      _password.clear();
     }
+    _reload();
+  }
+
+  Future<void> _setPassword(Rec invite) async {
+    final s = AppScope.read(context);
+    final password = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Create login'),
+        content: DialogForm(
+          width: 420,
+          children: [
+            Text(
+              'Creates a login for ${invite['email']} with this temporary password. '
+              'Share it with the artist; they can change it after signing in.',
+            ),
+            TextField(
+              controller: password,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Temporary password (min 8 chars)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Create login'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await guard(
+      context,
+      () => s.createArtistLogin('${invite['email']}', password.text),
+      success: 'Login created. Share the email and temporary password with the artist.',
+    );
   }
 
   @override
@@ -67,28 +120,33 @@ class _TeamScreenState extends State<TeamScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'The artist signs in (or creates an account) with this email and accepts the invitation.',
+                        'Set a temporary password to create the artist\'s login now, then share it with them. '
+                        'They sign in with this email and accept the invitation. Leave it blank if the '
+                        'artist already has an account or your server sends verification emails.',
                       ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _email,
-                              decoration: const InputDecoration(
-                                labelText: 'Artist email',
-                                border: OutlineInputBorder(),
-                              ),
-                              onSubmitted: (_) => _invite(),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          FilledButton.icon(
-                            onPressed: _invite,
-                            icon: const Icon(Icons.person_add_alt),
-                            label: const Text('Invite artist'),
-                          ),
-                        ],
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _email,
+                        decoration: const InputDecoration(
+                          labelText: 'Artist email',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _password,
+                        decoration: const InputDecoration(
+                          labelText:
+                              'Temporary password (optional, min 8 chars)',
+                          border: OutlineInputBorder(),
+                        ),
+                        onSubmitted: (_) => _invite(),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: _invite,
+                        icon: const Icon(Icons.person_add_alt),
+                        label: const Text('Invite artist'),
                       ),
                     ],
                   ),
@@ -145,19 +203,29 @@ class _TeamScreenState extends State<TeamScreen> {
                   title: Text('${i['email']}'),
                   subtitle: Text('${i['role']} · ${fmtDateTime(i['created'])}'),
                   trailing: i['role'] == 'artist'
-                      ? IconButton(
-                          tooltip: 'Revoke invitation',
-                          icon: const Icon(Icons.close),
-                          onPressed: () async {
-                            if (await guard(
-                              context,
-                              () => s
-                                  .api('invites')
-                                  .delete(RecordId.integer(i['id'])),
-                            )) {
-                              _reload();
-                            }
-                          },
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Create login',
+                              icon: const Icon(Icons.key_outlined),
+                              onPressed: () => _setPassword(i),
+                            ),
+                            IconButton(
+                              tooltip: 'Revoke invitation',
+                              icon: const Icon(Icons.close),
+                              onPressed: () async {
+                                if (await guard(
+                                  context,
+                                  () => s
+                                      .api('invites')
+                                      .delete(RecordId.integer(i['id'])),
+                                )) {
+                                  _reload();
+                                }
+                              },
+                            ),
+                          ],
                         )
                       : null,
                 ),

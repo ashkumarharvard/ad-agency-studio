@@ -8,6 +8,7 @@ mod net;
 mod oauth;
 mod publish;
 mod stripe;
+mod team;
 mod util;
 
 use serde_json::json;
@@ -27,6 +28,7 @@ impl Guest for Agency {
       routing::post("/api/agency/stripe/checkout", stripe::checkout),
       routing::post("/api/agency/stripe/portal", stripe::portal),
       routing::post("/api/agency/stripe/cancel", stripe::cancel),
+      routing::post("/api/agency/team/artist-login", team::create_artist_login),
       routing::post("/api/agency/oauth/{platform}/start", oauth::start),
       routing::get("/api/agency/oauth/{platform}/callback", oauth::callback),
       routing::get("/api/agency/media/{id}/{sig}", publish::media),

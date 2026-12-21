@@ -218,3 +218,22 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     expect("subscription deletion accepted", stripe_event(base, deleted)[0], True)
     s, a = call("GET", f"/api/records/v1/agencies/{agency}", None, mgr)
     expect("deleted subscription cancels agency", 200 if a["subscription_status"] == "cancelled" else 500, True)
+
+    # --- Manager-created artist logins (no verification email needed) ---
+    em, path = "temp.artist@example.com", "/api/agency/team/artist-login"
+    login_req = lambda tok, email=em, pw="temppass123": call("POST", path, {"agency_id": agency, "email": email, "password": pw}, tok)[0]
+    expect("artist login needs a pending invitation", login_req(mgr), False)
+    create("invites", {"agency_id": agency, "email": em, "role": "artist", "invited_by": mgr["sub"]}, mgr)
+    expect("artist cannot create logins", login_req(art), False)
+    expect("short temporary password rejected", login_req(mgr, pw="short"), False)
+    expect("manager creates artist login", login_req(mgr), True)
+    expect("second login for the same email rejected", login_req(mgr, pw="other12345"), False)
+    s, tok = call("POST", "/api/auth/v1/login", {"email": em, "password": "temppass123"})
+    expect("artist signs in with the temporary password", s, True)
+    if s == 200:
+        sub = json.loads(base64.urlsafe_b64decode(tok["auth_token"].split(".")[1] + "=="))["sub"]
+        expect("artist accepts the invitation", create("members", {"agency_id": agency, "user": sub, "role": "artist", "email": em}, tok)[0], True)
+    create("invites", {"agency_id": agency, "email": "admin@example.com", "role": "artist", "invited_by": mgr["sub"]}, mgr)
+    expect("existing accounts are never overwritten", login_req(mgr, email="admin@example.com"), False)
+    s, _ = call("POST", "/api/auth/v1/login", {"email": "admin@example.com", "password": "devpassword123"})
+    expect("existing account keeps its password", s, True)

@@ -234,6 +234,31 @@ class AppState extends ChangeNotifier {
   }
 
   /// Creates a verified account via the TrailBase admin API (admins only).
+  /// Creates a verified login for an artist with a pending invitation (no email needed).
+  Future<void> createArtistLogin(String email, String password) async {
+    await client.fetch(
+      '/api/agency/team/artist-login',
+      method: Method.post,
+      body: jsonEncode({
+        'agency_id': agencyId,
+        'email': email.trim(),
+        'password': password,
+      }),
+    );
+  }
+
+  Future<void> changePassword(String current, String next) async {
+    await client.fetch(
+      '/api/auth/v1/change_password',
+      method: Method.post,
+      body: jsonEncode({
+        'old_password': current,
+        'new_password': next,
+        'new_password_repeat': next,
+      }),
+    );
+  }
+
   Future<void> adminCreateUser(String email, String password) async {
     await client.fetch(
       '/api/_admin/user',
