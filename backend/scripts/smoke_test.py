@@ -220,6 +220,8 @@ expect("manager creates campaign with budget", s, True)
 expect("budget cannot be negative", call("PATCH", f"/api/records/v1/campaigns/{bc}", {"budget_usd": -1}, mgr)[0], False)
 expect("artist cannot change budget", call("PATCH", f"/api/records/v1/campaigns/{bc}", {"budget_usd": 100}, art)[0], False)
 bstart = {**start, "campaign_id": int(bc)}
+expect("unassigned artist cannot start a campaign generation", create("usage_records", {**bstart, "estimated_cost": 0.6}, art)[0], False)
+create("campaign_artists", {"agency_id": int(agency), "campaign_id": int(bc), "user": art["sub"]}, mgr)
 
 
 def spent(tok):

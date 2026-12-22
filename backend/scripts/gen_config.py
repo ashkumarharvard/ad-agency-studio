@@ -150,6 +150,9 @@ APIS = [
                  " AND (_REQ_.campaign_id IS NULL OR EXISTS(SELECT 1 FROM campaigns c"
                  " WHERE c.id = _REQ_.campaign_id AND c.agency_id = _REQ_.agency_id"
                  " AND c.customer_id = _REQ_.customer_id))"
+                 f" AND (_REQ_.campaign_id IS NULL OR {manager('_REQ_.agency_id')}"
+                 " OR EXISTS(SELECT 1 FROM campaign_artists ca WHERE ca.campaign_id = _REQ_.campaign_id"
+                 " AND ca.user = _USER_.id))"
                  f" AND {WITHIN_BUDGET}"
                  f" AND {zero(['prompt_tokens', 'completion_tokens', 'total_tokens', 'cost'])}"
                  f" AND {all_null(['generation_id', 'job_id', 'error', 'created'] + USAGE_SERVER)}"),
