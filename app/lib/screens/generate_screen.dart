@@ -191,11 +191,13 @@ class _GenerateScreenState extends State<GenerateScreen> {
 
   /// Offers only the models a platform admin approved for the selected media type.
   void _applyModels(AppState s) {
-    final approved = s.approvedModels[_kind] ?? const [];
-    _models = OpenRouterModel.approved(
-      _modelCache[_kind] ?? const [],
-      approved,
-    );
+    final catalog = _modelCache[_kind] ?? const <OpenRouterModel>[];
+    // Once the catalog has loaded, hide approved models OpenRouter no longer offers.
+    final approved = [
+      for (final id in s.approvedModels[_kind] ?? const <String>[])
+        if (catalog.isEmpty || catalog.any((m) => m.id == id)) id,
+    ];
+    _models = OpenRouterModel.approved(catalog, approved);
     final preferred = s.agency?['default_${_kind.name}_model'] as String?;
     _model.text = approved.contains(_model.text)
         ? _model.text

@@ -12,6 +12,9 @@ class ModelCaps {
   final List<int> durations;
   final bool audio;
 
+  /// Video: the model always generates audio and rejects `generate_audio: false`.
+  final bool audioAlways;
+
   /// How many attached images the model accepts (0 = none). Text: vision input;
   /// image: edit references; video: a first frame.
   final int imageInputs;
@@ -30,6 +33,7 @@ class ModelCaps {
     this.qualities = const [],
     this.durations = const [],
     this.audio = false,
+    this.audioAlways = false,
     this.imageInputs = 0,
     this.promptPrice,
     this.completionPrice,
@@ -80,6 +84,12 @@ class ModelCaps {
               if (d is num && d > 0) d.toInt(),
           ]..sort(),
           audio: m['generate_audio'] == true,
+          // Priced only with audio (e.g. Gemini Omni): audio can't be turned off.
+          audioAlways:
+              m['generate_audio'] == true &&
+              skus is Map &&
+              skus.isNotEmpty &&
+              !skus.keys.any((k) => '$k'.contains('without_audio')),
           imageInputs: strs(m['supported_frame_images']).contains('first_frame')
               ? 1
               : 0,
@@ -205,6 +215,7 @@ class GenSettings {
           [6, 5, 4],
         );
         if (!caps.audio) audio = false;
+        if (caps.audioAlways) audio = true;
     }
   }
 
@@ -370,13 +381,14 @@ int? maxOutputTokens(ModelCaps caps, Length length) {
     case ContentKind.video:
       final secs = s.duration;
       if (secs == null || caps.videoSkus.isEmpty) return null;
-      final base = 'duration_seconds_${s.audio ? 'with' : 'without'}_audio';
       final suffix = switch (s.resolution) {
         '4K' => '_4k',
         '720p' => '_720p',
         '1080p' => '_1080p',
+        '360p' => '_360p',
         _ => '',
       };
+      final base = 'duration_seconds_${s.audio ? 'with' : 'without'}_audio';
       final rate = caps.videoSkus['$base$suffix'] ?? caps.videoSkus[base];
       return rate == null ? null : (usd: rate * secs, upTo: false);
   }

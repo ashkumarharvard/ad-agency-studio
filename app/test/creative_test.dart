@@ -48,6 +48,35 @@ void main() {
     },
   );
 
+  test('keeps audio on for models that always generate it', () {
+    final caps = ModelCaps.fromCatalog(ContentKind.video, const {
+      'supported_durations': [3, 4, 5, 6, 8, 10],
+      'supported_resolutions': ['720p', '1080p', '4K', '360p'],
+      'generate_audio': true,
+      'pricing_skus': {
+        'duration_seconds_with_audio': '0.104256',
+        'duration_seconds_with_audio_360p': '0.023172',
+      },
+    });
+    expect(caps.audioAlways, isTrue);
+    expect(ModelCaps.fromCatalog(ContentKind.video, veo).audioAlways, isFalse);
+    final s = GenSettings()
+      ..duration = 10
+      ..resolution = '360p'
+      ..audio = false;
+    s.fit(ContentKind.video, caps);
+    expect(s.audio, isTrue);
+    expect(
+      estimateCost(ContentKind.video, caps, s, promptChars: 0)!.usd,
+      closeTo(0.23172, 1e-9),
+    );
+    s.resolution = '1080p';
+    expect(
+      estimateCost(ContentKind.video, caps, s, promptChars: 0)!.usd,
+      closeTo(1.04256, 1e-9),
+    );
+  });
+
   test('text cost is an upper bound from the length cap', () {
     final caps = ModelCaps.fromCatalog(ContentKind.text, {
       'pricing': {'prompt': '0.000001', 'completion': '0.00001'},

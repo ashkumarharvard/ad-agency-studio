@@ -182,7 +182,7 @@ expect("admin cannot set media secret", call("PATCH", "/api/records/v1/platform_
 expect("manager cannot update platform settings", call("PATCH", "/api/records/v1/platform_settings/1", {"public_url": "https://evil"}, mgr)[0], False)
 s, ps = call("GET", "/api/records/v1/platform_settings_view/1", None, admin)
 expect("platform settings hold no OpenRouter key", 200 if s == 200 and "openrouter_key" not in ps else 500, True)
-expect("artist reads approved models", 200 if count("model_filters", art) == 3 else 500, True)
+expect("artist reads approved models", 200 if count("model_filters", art) == 11 else 500, True)
 expect("artist cannot approve models", create("model_filters", {"kind": "text", "model_id": "x/y"}, art)[0], False)
 s, mf = create("model_filters", {"kind": "text", "model_id": "anthropic/claude-3.5-haiku"}, admin)
 expect("admin approves model", s, True)

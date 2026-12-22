@@ -215,6 +215,9 @@ class _ModelsScreenState extends State<ModelsScreen> {
                           [
                             m.id,
                             if (m.pricing.isNotEmpty) m.pricing,
+                            if (catalog.isNotEmpty &&
+                                !catalog.any((c) => c.id == m.id))
+                              'No longer on OpenRouter; hidden from Generate',
                           ].join(' · '),
                         ),
                       );
