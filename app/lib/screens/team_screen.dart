@@ -28,18 +28,26 @@ class _TeamScreenState extends State<TeamScreen> {
 
   Future<void> _invite() async {
     final s = AppScope.read(context);
+    final email = _email.text.trim();
     final password = _password.text;
+    if (password.isNotEmpty && password.length < 8) {
+      showError(
+        context,
+        'The temporary password must be at least 8 characters.',
+      );
+      return;
+    }
     final ok = await guard(
       context,
       () async {
         await s.api('invites').create({
           'agency_id': s.agencyId,
-          'email': _email.text.trim(),
+          'email': email,
           'role': 'artist',
           'invited_by': s.userId,
         });
         if (password.isNotEmpty) {
-          await s.createArtistLogin(_email.text, password);
+          await s.createArtistLogin(email, password);
         }
       },
       success: password.isEmpty ? 'Artist invited' : 'Artist invited with a login. Share the email and temporary password with them.',
