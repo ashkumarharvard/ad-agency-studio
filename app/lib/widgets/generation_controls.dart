@@ -213,11 +213,15 @@ class GenerationControls extends StatelessWidget {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Generate audio'),
-            subtitle: const Text(
-              'Sound and dialogue; turning it off costs less',
+            subtitle: Text(
+              caps.audioAlways
+                  ? 'This model always generates sound'
+                  : 'Sound and dialogue; turning it off costs less',
             ),
             value: settings.audio,
-            onChanged: enabled ? (v) => _set(() => settings.audio = v) : null,
+            onChanged: enabled && !caps.audioAlways
+                ? (v) => _set(() => settings.audio = v)
+                : null,
           ),
       ],
     };

@@ -27,6 +27,9 @@ const _noKey =
 class _GenerateScreenState extends State<GenerateScreen> {
   static final _modelCache = <ContentKind, List<OpenRouterModel>>{};
 
+  /// Kinds whose catalog this screen fetched itself, so a cached one is refreshed at most once.
+  final _fetched = <ContentKind>{};
+
   ContentKind _kind = ContentKind.text;
   final _prompt = TextEditingController();
   final _model = TextEditingController();
@@ -175,7 +178,15 @@ class _GenerateScreenState extends State<GenerateScreen> {
   /// Fetches the model catalog (names, prices, capabilities) once per kind.
   Future<void> _loadCatalog(ContentKind kind) async {
     final s = _app;
-    if (_modelCache[kind] != null) return;
+    final cached = _modelCache[kind];
+    final approved = s.approvedModels[kind] ?? const <String>[];
+    // Refetch a cached catalog once if it lacks an approved model, e.g. one added to OpenRouter since.
+    if (cached != null &&
+        (_fetched.contains(kind) ||
+            approved.every((id) => cached.any((m) => m.id == id)))) {
+      return;
+    }
+    _fetched.add(kind);
     try {
       _modelCache[kind] = await OpenRouterService.listModels(kind);
       if (mounted && _kind == kind) setState(() => _applyModels(s));
@@ -191,18 +202,29 @@ class _GenerateScreenState extends State<GenerateScreen> {
 
   /// Offers only the models a platform admin approved for the selected media type.
   void _applyModels(AppState s) {
-    final approved = s.approvedModels[_kind] ?? const [];
-    _models = OpenRouterModel.approved(
-      _modelCache[_kind] ?? const [],
-      approved,
-    );
+    final catalog = _modelCache[_kind] ?? const <OpenRouterModel>[];
+    final all = s.approvedModels[_kind] ?? const <String>[];
+    // Hide approved models OpenRouter no longer offers, but only once this screen has
+    // fetched the catalog itself; a cached one may predate a newly approved model.
+    final verified = _fetched.contains(_kind);
+    final approved = [
+      for (final id in all)
+        if (catalog.isEmpty || !verified || catalog.any((m) => m.id == id)) id,
+    ];
+    if (!verified && approved.any((id) => !catalog.any((m) => m.id == id))) {
+      _loadCatalog(_kind);
+    }
+    _models = OpenRouterModel.approved(catalog, approved);
     final preferred = s.agency?['default_${_kind.name}_model'] as String?;
     _model.text = approved.contains(_model.text)
         ? _model.text
         : approved.contains(preferred)
         ? preferred!
         : (approved.firstOrNull ?? '');
+    // Without the model's catalog entry its audio support is unknown, so keep the choice.
+    final audio = _settings.audio;
     _settings.fit(_kind, _caps);
+    if (!catalog.any((m) => m.id == _model.text)) _settings.audio = audio;
     _loadRecentCost();
   }
 

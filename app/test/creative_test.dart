@@ -48,6 +48,66 @@ void main() {
     },
   );
 
+  test('prices video models without an audio split by resolution', () {
+    final caps = ModelCaps.fromCatalog(ContentKind.video, const {
+      'supported_durations': [2, 5, 10],
+      'supported_resolutions': ['480p', '720p', '1080p'],
+      'generate_audio': true,
+      'pricing_skus': {
+        'duration_seconds_480p': '0.05',
+        'duration_seconds_720p': '0.1',
+        'input_video_seconds_720p': '0.1',
+      },
+    });
+    final s = GenSettings()
+      ..duration = 5
+      ..resolution = '480p'
+      ..audio = false;
+    s.fit(ContentKind.video, caps);
+    expect(caps.audioAlways, isFalse);
+    expect(
+      estimateCost(ContentKind.video, caps, s, promptChars: 0)!.usd,
+      closeTo(0.25, 1e-9),
+    );
+  });
+
+  test('keeps audio on for models that always generate it', () {
+    final caps = ModelCaps.fromCatalog(ContentKind.video, const {
+      'supported_durations': [3, 4, 5, 6, 8, 10],
+      'supported_resolutions': ['720p', '1080p', '4K', '360p'],
+      'generate_audio': true,
+      'pricing_skus': {
+        'duration_seconds_with_audio': '0.104256',
+        'duration_seconds_with_audio_360p': '0.023172',
+      },
+    });
+    expect(caps.audioAlways, isTrue);
+    expect(ModelCaps.fromCatalog(ContentKind.video, veo).audioAlways, isFalse);
+    const toggleOnly = {
+      'generate_audio': true,
+      'pricing_skus': {'duration_seconds_720p': '0.10'},
+    };
+    expect(
+      ModelCaps.fromCatalog(ContentKind.video, toggleOnly).audioAlways,
+      isFalse,
+    );
+    final s = GenSettings()
+      ..duration = 10
+      ..resolution = '360p'
+      ..audio = false;
+    s.fit(ContentKind.video, caps);
+    expect(s.audio, isTrue);
+    expect(
+      estimateCost(ContentKind.video, caps, s, promptChars: 0)!.usd,
+      closeTo(0.23172, 1e-9),
+    );
+    s.resolution = '1080p';
+    expect(
+      estimateCost(ContentKind.video, caps, s, promptChars: 0)!.usd,
+      closeTo(1.04256, 1e-9),
+    );
+  });
+
   test('text cost is an upper bound from the length cap', () {
     final caps = ModelCaps.fromCatalog(ContentKind.text, {
       'pricing': {'prompt': '0.000001', 'completion': '0.00001'},
