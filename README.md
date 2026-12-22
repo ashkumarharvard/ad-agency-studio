@@ -64,6 +64,22 @@ cd app && flutter build linux --release --dart-define=TRAILBASE_URL=https://stud
   account, refresh **Social accounts** in the app.
 - **CORS:** CORS doesn't apply to desktop apps, so OpenRouter and TrailBase calls work without browser restrictions.
 
+### Updating a local install
+
+The depot is the repo's `backend/traildepot`, so `git pull` already brings the new migrations and config.
+
+```bash
+pkill -f "trail --depot traildepot"           # or Ctrl+C in TrailBase's terminal
+cd ~/ad-agency-studio && git pull               # your clone's path
+make -C backend/guests/agency install           # rebuilds traildepot/wasm/agency.wasm (source ~/.cargo/env if cargo is missing)
+cd backend && trail --depot traildepot run --address 127.0.0.1:4000 --dev --runtime-root-fs traildepot/uploads
+# Output should include: Loaded component "traildepot/wasm/agency.wasm"
+# In a second terminal:
+cd ~/ad-agency-studio/app
+flutter build linux --release --dart-define=TRAILBASE_URL=http://127.0.0.1:4000
+./build/linux/x64/release/bundle/ad_agency_studio
+```
+
 ## OpenRouter key and models
 
 - **Customer keys:** every customer brings its own OpenRouter key, entered by a manager under
@@ -263,7 +279,7 @@ calendar items; "Publish now" queues an item for the next run. Instagram fetches
 
 **Email:** configure SMTP in the TrailBase admin UI (Settings → Email) so self-registered users can verify their address. Without SMTP, self sign-up fails; managers instead set a temporary password when inviting an artist on the Team page (or with the key button on a pending invitation). The artist chooses "Invited? Set up your account" and enters the email, the temporary password and a new password. The account can't join an agency until the temporary password is replaced.
 
-### Updating
+### Updating the VM
 
 ```bash
 cd ~/ad-agency-studio && git pull
@@ -288,7 +304,7 @@ Error messages in the app show the HTTP status and the server's reason. For more
 - **Server log:** `journalctl -u trailbase -f`.
 
 A `403` with no reason, or a `405`, on **Create login** (Team page) means the server runs handlers older than the app.
-Run the steps in [Updating](#updating), including `make ... install` and the restart.
+Update the server: [Updating a local install](#updating-a-local-install) or [Updating the VM](#updating-the-vm).
 
 ## Secrets
 
