@@ -22,7 +22,7 @@ def manager(agency):
 # Usage rows are an outbox: created 'started' before OpenRouter is called, completed once by the
 # author, then frozen. Billing checks and content links are written only by the server.
 USAGE_IDENTITY = ["agency_id", "customer_id", "campaign_id", "user", "user_email", "kind", "model",
-                  "prompt", "request", "created"]
+                  "prompt", "request", "estimated_cost", "created"]
 USAGE_RESULT = ["status", "prompt_tokens", "completion_tokens", "total_tokens", "cost", "generation_id",
                 "job_id", "error"]
 USAGE_SERVER = ["content_id", "billed_cost", "verified_at", "check_attempts", "updated"]
@@ -44,6 +44,13 @@ def zero(cols):
 
 def customer_of(customer, agency):
     return f"EXISTS(SELECT 1 FROM customers cu WHERE cu.id = {customer} AND cu.agency_id = {agency})"
+
+
+# A campaign with a budget accepts a generation only while its estimate fits what is left.
+WITHIN_BUDGET = ("(_REQ_.campaign_id IS NULL OR NOT EXISTS(SELECT 1 FROM campaign_spend_view b"
+                 " WHERE b.id = _REQ_.campaign_id AND b.budget_usd IS NOT NULL"
+                 " AND (b.spent_usd >= b.budget_usd"
+                 " OR b.spent_usd + COALESCE(_REQ_.estimated_cost, 0) > b.budget_usd + 1e-9)))")
 
 
 def same_agency():
@@ -99,6 +106,8 @@ APIS = [
                  " AND sc.status IN ('scheduled', 'publishing', 'failed')"
                  " AND sa.customer_id IS NOT _REQ_.customer_id))"),
          delete=manager("_ROW_.agency_id")),
+    dict(name="campaign_spend_view", table="campaign_spend_view", acl=["READ"],
+         read=f"{ADMIN} OR {member('_ROW_.agency_id')}"),
     dict(name="campaign_artists", table="campaign_artists", acl=["CREATE", "READ", "DELETE"],
          create=(f"{manager('_REQ_.agency_id')} AND EXISTS(SELECT 1 FROM campaigns c"
                  " WHERE c.id = _REQ_.campaign_id AND c.agency_id = _REQ_.agency_id)"
@@ -141,6 +150,7 @@ APIS = [
                  " AND (_REQ_.campaign_id IS NULL OR EXISTS(SELECT 1 FROM campaigns c"
                  " WHERE c.id = _REQ_.campaign_id AND c.agency_id = _REQ_.agency_id"
                  " AND c.customer_id = _REQ_.customer_id))"
+                 f" AND {WITHIN_BUDGET}"
                  f" AND {zero(['prompt_tokens', 'completion_tokens', 'total_tokens', 'cost'])}"
                  f" AND {all_null(['generation_id', 'job_id', 'error', 'created'] + USAGE_SERVER)}"),
          read=f"_ROW_.user = _USER_.id OR {manager('_ROW_.agency_id')} OR {ADMIN}",

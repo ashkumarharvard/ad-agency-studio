@@ -214,6 +214,37 @@ s, up = create("contents", {"agency_id": int(agency), "customer_id": int(cust), 
 expect("artist uploads custom content", s, True)
 expect("invalid source rejected", create("contents", {"agency_id": int(agency), "customer_id": int(cust), "user": art["sub"], "kind": "text", "source": "x", "model": "upload", "prompt": "p"}, art)[0], False)
 
+# --- Campaign budgets: managers cap spend; a generation starts only if its estimate fits ---
+s, bc = create("campaigns", {"agency_id": int(agency), "customer_id": int(cust), "name": "Budgeted", "objective": "o", "created_by": mgr["sub"], "budget_usd": 1.0}, mgr)
+expect("manager creates campaign with budget", s, True)
+expect("budget cannot be negative", call("PATCH", f"/api/records/v1/campaigns/{bc}", {"budget_usd": -1}, mgr)[0], False)
+expect("artist cannot change budget", call("PATCH", f"/api/records/v1/campaigns/{bc}", {"budget_usd": 100}, art)[0], False)
+bstart = {**start, "campaign_id": int(bc)}
+
+
+def spent(tok):
+    s, b = call("GET", f"/api/records/v1/campaign_spend_view/{bc}", None, tok)
+    return round(b["spent_usd"], 6) if s == 200 else None
+
+
+s, b1 = create("usage_records", {**bstart, "estimated_cost": 0.6}, art)
+expect("generation within budget starts", s, True)
+expect("running generation holds its estimate", 200 if spent(art) == 0.6 else 500, True)
+expect("generation over the remaining budget is refused", create("usage_records", {**bstart, "estimated_cost": 0.6}, art)[0], False)
+expect("estimate cannot be negative", create("usage_records", {**bstart, "estimated_cost": -1}, art)[0], False)
+expect("estimate is fixed once started", call("PATCH", f"/api/records/v1/usage_records/{b1}", {"estimated_cost": 0}, art)[0], False)
+call("PATCH", f"/api/records/v1/usage_records/{b1}", {"status": "succeeded", "cost": 0.3}, art)
+expect("finished generation counts its cost", 200 if spent(art) == 0.3 else 500, True)
+s, b2 = create("usage_records", {**bstart, "estimated_cost": 0.6}, art)
+expect("budget freed by a cheaper result is usable", s, True)
+call("PATCH", f"/api/records/v1/usage_records/{b2}", {"status": "succeeded", "cost": 0.75}, art)
+expect("spent budget refuses even unestimated generations", create("usage_records", bstart, art)[0], False)
+expect("other campaigns are unaffected", create("usage_records", {**start, "estimated_cost": 5}, art)[0], True)
+expect("manager raises budget", call("PATCH", f"/api/records/v1/campaigns/{bc}", {"budget_usd": 5}, mgr)[0], True)
+expect("raised budget allows generation again", create("usage_records", bstart, art)[0], True)
+expect("manager removes budget", call("PATCH", f"/api/records/v1/campaigns/{bc}", {"budget_usd": None}, mgr)[0], True)
+expect("campaign without budget is unlimited", create("usage_records", {**bstart, "estimated_cost": 500}, art)[0], True)
+
 # --- Schedules: users cannot fake publishing results ---
 s, sched = call("GET", "/api/records/v1/schedules", None, art)
 sid = sched["records"][0]["id"]
@@ -329,6 +360,7 @@ expect("artist receives announcement live", 200 if art_events[:1] == [200] and g
 expect("admin receives announcement live", 200 if got(admin_events) else 500, True)
 expect("other agency does not receive it", 200 if not got(other_events) else 500, True)
 expect("other agency cannot list it", 200 if count("announcements", omgr) == 0 else 500, True)
+expect("other agency cannot read campaign spend", call("GET", f"/api/records/v1/campaign_spend_view/{bc}", None, omgr)[0], False)
 expect("artist lists announcement", 200 if count("announcements", art) >= 1 else 500, True)
 s, rd = create("announcement_reads", {"user": art["sub"], "seen_until": 5}, art)
 expect("user stores read marker", s, True)

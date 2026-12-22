@@ -10,6 +10,25 @@ String money(num v) => NumberFormat.currency(
   decimalDigits: v != 0 && v.abs() < 1 ? 4 : 2,
 ).format(v);
 
+/// Spend against a campaign's budget (a campaign_spend_view row); null when it has none.
+({double budget, double spent, double left, String text})? budgetOf(
+  Rec? spend,
+) {
+  final budget = (spend?['budget_usd'] as num?)?.toDouble();
+  if (spend == null || budget == null) return null;
+  final spent = (spend['spent_usd'] as num? ?? 0).toDouble();
+  final left = budget - spent;
+  final month = spend['budget_period'] == 'monthly' ? ' this month' : '';
+  return (
+    budget: budget,
+    spent: spent,
+    left: left,
+    text:
+        'Budget: ${money(spent)} of ${money(budget)} spent$month · '
+        '${left > 0 ? '${money(left)} left' : 'used up'}',
+  );
+}
+
 String tokens(num v) => NumberFormat.decimalPattern().format(v);
 
 DateTime fromEpoch(int s) => DateTime.fromMillisecondsSinceEpoch(s * 1000);
