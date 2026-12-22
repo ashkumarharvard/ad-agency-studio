@@ -88,7 +88,7 @@ class ModelCaps {
           audioAlways:
               m['generate_audio'] == true &&
               skus is Map &&
-              skus.isNotEmpty &&
+              skus.keys.any((k) => '$k'.contains('with_audio')) &&
               !skus.keys.any((k) => '$k'.contains('without_audio')),
           imageInputs: strs(m['supported_frame_images']).contains('first_frame')
               ? 1

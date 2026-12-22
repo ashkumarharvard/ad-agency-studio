@@ -60,6 +60,14 @@ void main() {
     });
     expect(caps.audioAlways, isTrue);
     expect(ModelCaps.fromCatalog(ContentKind.video, veo).audioAlways, isFalse);
+    const toggleOnly = {
+      'generate_audio': true,
+      'pricing_skus': {'duration_seconds_720p': '0.10'},
+    };
+    expect(
+      ModelCaps.fromCatalog(ContentKind.video, toggleOnly).audioAlways,
+      isFalse,
+    );
     final s = GenSettings()
       ..duration = 10
       ..resolution = '360p'
