@@ -271,16 +271,33 @@ class AppState extends ChangeNotifier {
   /// Creates a verified login for an artist with a pending invitation (no email needed).
   /// Returns false, changing nothing, when the email already has an account.
   Future<bool> createArtistLogin(String email, String password) async {
-    final r = await client.fetch(
-      '/api/agency/team/artist-login',
-      method: Method.post,
-      body: jsonEncode({
-        'agency_id': agencyId,
-        'email': email.trim(),
-        'password': password,
-      }),
-    );
-    return jsonDecode(r.body)['existing_account'] != true;
+    final String body;
+    try {
+      final r = await client.fetch(
+        '/api/agency/team/artist-login',
+        method: Method.post,
+        body: jsonEncode({
+          'agency_id': agencyId,
+          'email': email.trim(),
+          'password': password,
+        }),
+      );
+      body = r.body;
+    } on HttpException catch (e) {
+      // A route no handler serves: TrailBase answers 403 with no message, or 404/405
+      // when it also serves the web app.
+      if ((e.status == 403 && (e.message ?? '').isEmpty) ||
+          e.status == 404 && (e.message ?? '').isEmpty ||
+          e.status == 405) {
+        throw Exception(
+          'The invitation was saved, but the server could not create the login: it is '
+          'running outdated handlers. Update the server (README, "Updating"), then use '
+          'the key button on the pending invitation.',
+        );
+      }
+      rethrow;
+    }
+    return jsonDecode(body)['existing_account'] != true;
   }
 
   Future<void> changePassword(String current, String next) async {

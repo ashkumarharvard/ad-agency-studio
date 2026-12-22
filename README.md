@@ -278,6 +278,18 @@ sudo systemctl restart trailbase
 Back up `/srv/ad-agency/traildepot/data` and `/srv/ad-agency/traildepot/uploads` (or use TrailBase's `backups/`).
 Backups contain the secrets, so encrypt them (e.g. `gpg --symmetric` or an encrypted bucket).
 
+### Finding errors
+
+Error messages in the app show the HTTP status and the server's reason. For more detail:
+
+- **Desktop app:** start it from a terminal (`./ad_agency_studio`); every error is also printed there.
+- **TrailBase request log:** admin UI → **Logs** (`https://studio.example.com/_/admin/`) lists each request
+  with its status, path and user. A `403` there means the server's access rules refused the request.
+- **Server log:** `journalctl -u trailbase -f`.
+
+A `403` with no reason, or a `405`, on **Create login** (Team page) means the server runs handlers older than the app.
+Run the steps in [Updating](#updating), including `make ... install` and the restart.
+
 ## Secrets
 
 All configuration, including API keys, is entered in the app and stored in TrailBase:
