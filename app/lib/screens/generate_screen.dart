@@ -27,6 +27,9 @@ const _noKey =
 class _GenerateScreenState extends State<GenerateScreen> {
   static final _modelCache = <ContentKind, List<OpenRouterModel>>{};
 
+  /// Kinds whose catalog this screen fetched itself, so a cached one is refreshed at most once.
+  final _fetched = <ContentKind>{};
+
   ContentKind _kind = ContentKind.text;
   final _prompt = TextEditingController();
   final _model = TextEditingController();
@@ -175,7 +178,15 @@ class _GenerateScreenState extends State<GenerateScreen> {
   /// Fetches the model catalog (names, prices, capabilities) once per kind.
   Future<void> _loadCatalog(ContentKind kind) async {
     final s = _app;
-    if (_modelCache[kind] != null) return;
+    final cached = _modelCache[kind];
+    final approved = s.approvedModels[kind] ?? const <String>[];
+    // Refetch a cached catalog once if it lacks an approved model, e.g. one added to OpenRouter since.
+    if (cached != null &&
+        (_fetched.contains(kind) ||
+            approved.every((id) => cached.any((m) => m.id == id)))) {
+      return;
+    }
+    _fetched.add(kind);
     try {
       _modelCache[kind] = await OpenRouterService.listModels(kind);
       if (mounted && _kind == kind) setState(() => _applyModels(s));
@@ -198,6 +209,10 @@ class _GenerateScreenState extends State<GenerateScreen> {
         if (catalog.isEmpty || catalog.any((m) => m.id == id)) id,
     ];
     _models = OpenRouterModel.approved(catalog, approved);
+    if (catalog.isNotEmpty &&
+        approved.length < (s.approvedModels[_kind]?.length ?? 0)) {
+      _loadCatalog(_kind);
+    }
     final preferred = s.agency?['default_${_kind.name}_model'] as String?;
     _model.text = approved.contains(_model.text)
         ? _model.text
