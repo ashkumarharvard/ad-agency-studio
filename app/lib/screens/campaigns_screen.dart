@@ -185,7 +185,10 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
               ),
               FilledButton(
                 onPressed: () {
-                  final t = budget.text.trim().replaceAll(',', '');
+                  var t = budget.text.trim();
+                  if (RegExp(r'^\d{1,3}(,\d{3})+(\.\d*)?$').hasMatch(t)) {
+                    t = t.replaceAll(',', '');
+                  }
                   final v = t.isEmpty ? null : double.tryParse(t);
                   if (t.isNotEmpty && (v == null || v < 0 || !v.isFinite)) {
                     set(
