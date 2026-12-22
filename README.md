@@ -261,7 +261,7 @@ customer, and every customer's app registers the same redirect URIs.
 calendar items; "Publish now" queues an item for the next run. Instagram fetches media from a signed
 `https://studio.example.com/api/agency/media/...` URL, so the public URL must be reachable from the internet.
 
-**Email:** configure SMTP in the TrailBase admin UI (Settings → Email) so self-registered users can verify their address. Without SMTP, self sign-up fails; managers instead set a temporary password when inviting an artist on the Team page (or with the key button on a pending invitation), and the artist changes it from the account menu after signing in.
+**Email:** configure SMTP in the TrailBase admin UI (Settings → Email) so self-registered users can verify their address. Without SMTP, self sign-up fails; managers instead set a temporary password when inviting an artist on the Team page (or with the key button on a pending invitation). The artist chooses "Invited? Set up your account" and enters the email, the temporary password and a new password. The account can't join an agency until the temporary password is replaced.
 
 ### Updating
 

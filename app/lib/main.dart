@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player_media_kit/video_player_media_kit.dart';
 
+import 'screens/set_password_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'state/app_state.dart';
@@ -26,6 +27,8 @@ class AdAgencyApp extends StatelessWidget {
       theme: Brand.theme(),
       home: state.loading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : state.signedIn && state.mustChangePassword
+          ? const SetPasswordScreen()
           : state.signedIn
           ? const HomeShell()
           : const LoginScreen(),

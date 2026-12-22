@@ -22,6 +22,9 @@ class AppState extends ChangeNotifier {
   String? userId;
   String email = '';
   bool isAdmin = false;
+
+  /// Signed in with a manager-set temporary password that must be replaced first.
+  bool mustChangePassword = false;
   List<Rec> memberships = [];
   List<Rec> agencies = [];
   List<Rec> pendingInvites = [];
@@ -124,6 +127,7 @@ class AppState extends ChangeNotifier {
     userId = null;
     email = '';
     isAdmin = false;
+    mustChangePassword = false;
     memberships = [];
     agencies = [];
     pendingInvites = [];
@@ -139,8 +143,29 @@ class AppState extends ChangeNotifier {
     email = u.email ?? '';
     final me = await api('me').read(RecordId.parse(u.id));
     isAdmin = me['admin'] == 1;
+    mustChangePassword = await _hasTemporaryPassword();
     await refresh();
     announcements.start();
+  }
+
+  Future<bool> _hasTemporaryPassword() async {
+    try {
+      final r = await client.fetch('/api/agency/me/password-status');
+      return jsonDecode(r.body)['must_change'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Signs in with the manager's temporary password and replaces it with [next].
+  Future<void> activateInvitedLogin(
+    String email,
+    String temporary,
+    String next,
+  ) async {
+    await client.login(email.trim(), temporary);
+    _onAuthChange(client, client.tokens());
+    await changePassword(temporary, next);
   }
 
   /// Reloads memberships, visible agencies and pending invites.
@@ -258,7 +283,7 @@ class AppState extends ChangeNotifier {
       }),
     );
     // TrailBase ends every session on a password change; sign back in with the new one.
-    await login(email, next);
+    await login(client.user()?.email ?? email, next);
   }
 
   Future<void> adminCreateUser(String email, String password) async {

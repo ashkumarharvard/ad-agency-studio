@@ -128,8 +128,9 @@ class _TeamScreenState extends State<TeamScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Set a temporary password to create the artist\'s login now, then share it with them. '
-                        'They sign in with this email and accept the invitation. Leave it blank if the '
+                        'Set a temporary password and share it with the artist. They choose '
+                        '"Invited? Set up your account", enter this email, the temporary password and a '
+                        'new password of their own, then accept the invitation. Leave it blank if the '
                         'artist already has an account or your server sends verification emails.',
                       ),
                       const SizedBox(height: 16),

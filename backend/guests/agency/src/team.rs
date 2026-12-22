@@ -1,5 +1,7 @@
 //! Artist logins created by a manager, for servers without email verification set up.
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde_json::{Value as Json, json};
+use trailbase_wasm::db::Value;
 use trailbase_wasm::http::{HttpError, Json as JsonResp, Request, StatusCode};
 
 use crate::util::{auth_json, exec, http_err, int, internal, require_manager, rows, s, txt};
@@ -59,9 +61,30 @@ pub async fn create_artist_login(mut req: Request) -> Result<JsonResp<Json>, Htt
   .map_err(internal)?;
   exec(
     "INSERT INTO _user (email, password_hash) VALUES (?, hash_password(?))",
-    vec![txt(email), txt(password)],
+    vec![txt(email.clone()), txt(password)],
+  )
+  .await
+  .map_err(internal)?;
+  exec(
+    "INSERT INTO temp_logins (user, password_hash) SELECT id, password_hash FROM _user WHERE email = ?",
+    vec![txt(email)],
   )
   .await
   .map_err(internal)?;
   Ok(JsonResp(json!({ "ok": true })))
+}
+
+/// Whether the caller still has a manager-set temporary password and must choose their own.
+pub async fn password_status(req: Request) -> Result<JsonResp<Json>, HttpError> {
+  let user = req.user().ok_or_else(|| HttpError::status(StatusCode::UNAUTHORIZED))?;
+  let uid = BASE64_URL_SAFE_NO_PAD
+    .decode(user.id.trim_end_matches('='))
+    .map_err(|_| HttpError::status(StatusCode::UNAUTHORIZED))?;
+  let r = rows(
+    "SELECT 1 FROM temp_logins t JOIN _user u ON u.id = t.user WHERE t.user = ? AND u.password_hash = t.password_hash",
+    vec![Value::Blob(uid)],
+  )
+  .await
+  .map_err(internal)?;
+  Ok(JsonResp(json!({ "must_change": !r.is_empty() })))
 }

@@ -29,6 +29,7 @@ impl Guest for Agency {
       routing::post("/api/agency/stripe/portal", stripe::portal),
       routing::post("/api/agency/stripe/cancel", stripe::cancel),
       routing::post("/api/agency/team/artist-login", team::create_artist_login),
+      routing::get("/api/agency/me/password-status", team::password_status),
       routing::post("/api/agency/oauth/{platform}/start", oauth::start),
       routing::get("/api/agency/oauth/{platform}/callback", oauth::callback),
       routing::get("/api/agency/media/{id}/{sig}", publish::media),

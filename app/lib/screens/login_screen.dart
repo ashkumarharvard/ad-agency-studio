@@ -4,6 +4,9 @@ import 'package:trailbase/trailbase.dart';
 import '../state/app_state.dart';
 import '../theme/brand.dart';
 import '../widgets/common.dart';
+import 'set_password_screen.dart';
+
+enum _Mode { signIn, setUp, register }
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -15,8 +18,9 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _next = TextEditingController();
   final _form = GlobalKey<FormState>();
-  bool _register = false;
+  _Mode _mode = _Mode.signIn;
   bool _busy = false;
 
   Future<void> _submit() async {
@@ -24,48 +28,54 @@ class _LoginScreenState extends State<LoginScreen> {
     final state = AppScope.read(context);
     setState(() => _busy = true);
     try {
-      if (_register) {
-        await state.register(_email.text, _password.text);
-        if (!mounted) return;
-        showInfo(
-          context,
-          'Account created. Verify your email, then sign in to accept your invitation.',
-        );
-        setState(() => _register = false);
-      } else {
-        await state.login(_email.text, _password.text);
+      switch (_mode) {
+        case _Mode.signIn:
+          await state.login(_email.text, _password.text);
+        case _Mode.setUp:
+          await state.activateInvitedLogin(
+            _email.text,
+            _password.text,
+            _next.text,
+          );
+        case _Mode.register:
+          await state.register(_email.text, _password.text);
+          if (!mounted) return;
+          showInfo(
+            context,
+            'Account created. Verify your email, then sign in to accept your invitation.',
+          );
+          _setMode(_Mode.signIn);
       }
     } catch (e) {
-      if (mounted) {
-        showError(context, _register ? _registerError(e) : _loginError(e));
-      }
+      if (mounted) showError(context, _error(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  static const _askManager =
-      'Ask your manager to create your login from the Team page.';
-
-  Object _registerError(Object e) {
-    if (e is! HttpException) return e;
-    return switch (e.status) {
-      424 =>
-        'Sign-up needs a verification email, but this server can\'t send email yet. $_askManager',
-      409 =>
-        'A sign-up for this email is already waiting for verification. Check your inbox, '
-            'or $_askManager',
-      403 => 'Self sign-up is turned off on this server. $_askManager',
-      _ => e,
-    };
+  void _setMode(_Mode m) {
+    _form.currentState?.reset();
+    _password.clear();
+    _next.clear();
+    setState(() => _mode = m);
   }
 
-  Object _loginError(Object e) {
-    if (e is HttpException && e.status == 401) {
-      return 'Wrong email or password. If you just created an account, verify your email first, '
-          'or $_askManager';
-    }
-    return e;
+  static const _askManager =
+      'Ask your manager for a temporary password, then choose "Invited? Set up your account".';
+
+  Object _error(Object e) {
+    if (e is! HttpException) return e;
+    return switch ((_mode, e.status)) {
+      (_Mode.setUp, 401) => 'The email and temporary password don\'t match. Check both with your manager.',
+      (_Mode.signIn, 401) => 'Wrong email or password. If you signed up yourself, verify your email first.',
+      (_Mode.register, 424) =>
+        'Sign-up needs a verification email, but this server can\'t send email yet. $_askManager',
+      (_Mode.register, 409) =>
+        'A sign-up for this email is already waiting for verification. Check your inbox. $_askManager',
+      (_Mode.register, 403) =>
+        'Self sign-up is turned off on this server. $_askManager',
+      _ => e,
+    };
   }
 
   @override
@@ -100,9 +110,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        _register
-                            ? 'Create an account for your invitation email'
-                            : 'Sign in to your agency workspace',
+                        switch (_mode) {
+                          _Mode.signIn => 'Sign in to your agency workspace',
+                          _Mode.setUp =>
+                            'Enter your invitation email, the temporary password from your manager '
+                                'and a new password of your own',
+                          _Mode.register => 'Sign up with your invitation email; you\'ll verify it by email',
+                        },
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium,
                       ),
@@ -119,34 +133,55 @@ class _LoginScreenState extends State<LoginScreen> {
                             : 'Enter a valid email',
                       ),
                       const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _password,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Password',
-                          border: OutlineInputBorder(),
+                      if (_mode == _Mode.setUp)
+                        ...passwordChangeFields(
+                          current: _password,
+                          next: _next,
+                          currentLabel: 'Temporary password from your manager',
+                          onSubmit: _submit,
+                        )
+                      else
+                        TextFormField(
+                          controller: _password,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Password',
+                            border: OutlineInputBorder(),
+                          ),
+                          validator: (v) => v != null && v.length >= 8
+                              ? null
+                              : 'At least 8 characters',
+                          onFieldSubmitted: (_) => _submit(),
                         ),
-                        validator: (v) => v != null && v.length >= 8
-                            ? null
-                            : 'At least 8 characters',
-                        onFieldSubmitted: (_) => _submit(),
-                      ),
                       const SizedBox(height: 24),
                       FilledButton(
                         onPressed: _busy ? null : _submit,
                         child: Padding(
                           padding: const EdgeInsets.all(12),
-                          child: Text(_register ? 'Create account' : 'Sign in'),
+                          child: Text(switch (_mode) {
+                            _Mode.signIn => 'Sign in',
+                            _Mode.setUp => 'Set password and sign in',
+                            _Mode.register => 'Create account',
+                          }),
                         ),
                       ),
-                      TextButton(
-                        onPressed: () => setState(() => _register = !_register),
-                        child: Text(
-                          _register
-                              ? 'Already have an account? Sign in'
-                              : 'Invited? Create an account',
+                      if (_mode != _Mode.signIn)
+                        TextButton(
+                          onPressed: () => _setMode(_Mode.signIn),
+                          child: const Text('Already have an account? Sign in'),
                         ),
-                      ),
+                      if (_mode != _Mode.setUp)
+                        TextButton(
+                          onPressed: () => _setMode(_Mode.setUp),
+                          child: const Text('Invited? Set up your account'),
+                        ),
+                      if (_mode == _Mode.setUp)
+                        TextButton(
+                          onPressed: () => _setMode(_Mode.register),
+                          child: const Text(
+                            'No temporary password? Sign up with email verification',
+                          ),
+                        ),
                     ],
                   ),
                 ),
