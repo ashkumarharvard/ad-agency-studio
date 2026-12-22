@@ -287,7 +287,7 @@ Error messages in the app show the HTTP status and the server's reason. For more
   with its status, path and user. A `403` there means the server's access rules refused the request.
 - **Server log:** `journalctl -u trailbase -f`.
 
-A `403` with no reason on **Create login** (Team page) means the server runs handlers older than the app.
+A `403` with no reason, or a `405`, on **Create login** (Team page) means the server runs handlers older than the app.
 Run the steps in [Updating](#updating), including `make ... install` and the restart.
 
 ## Secrets

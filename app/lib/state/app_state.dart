@@ -284,8 +284,11 @@ class AppState extends ChangeNotifier {
       );
       body = r.body;
     } on HttpException catch (e) {
-      // TrailBase answers 403 with no message for a route no handler serves.
-      if (e.status == 403 && (e.message ?? '').isEmpty) {
+      // A route no handler serves: TrailBase answers 403 with no message, or 404/405
+      // when it also serves the web app.
+      if ((e.status == 403 && (e.message ?? '').isEmpty) ||
+          e.status == 404 && (e.message ?? '').isEmpty ||
+          e.status == 405) {
         throw Exception(
           'The invitation was saved, but the server could not create the login: it is '
           'running outdated handlers. Update the server (README, "Updating"), then use '
