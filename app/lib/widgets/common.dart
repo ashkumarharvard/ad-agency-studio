@@ -24,7 +24,12 @@ int recordIdInt(RecordId id) => int.parse(id.toString());
 
 String errorText(Object e) {
   if (e is HttpException) {
-    if (e.status == 403) return 'Permission denied';
+    if (e.status == 403) {
+      final m = e.message;
+      return m == null || m.isEmpty
+          ? 'Permission denied (403): the server refused this request.'
+          : 'Permission denied: $m';
+    }
     if (e.status == 401) return 'Not authorized. Check email and password.';
     final m = e.message;
     return 'Request failed (${e.status})${m == null || m.isEmpty ? '' : ': $m'}';
@@ -33,6 +38,8 @@ String errorText(Object e) {
 }
 
 void showError(BuildContext context, Object e) {
+  // Also printed, so it shows in the terminal that launched the desktop app.
+  debugPrint('Error: $e');
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       content: Text(errorText(e)),
