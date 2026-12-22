@@ -376,10 +376,13 @@ class _GenerateScreenState extends State<GenerateScreen> {
       return;
     }
     if (!mounted) return;
-    final estimate = _estimateNow?.usd;
     if (c != null) {
       await _loadSpend();
       if (!mounted) return;
+    }
+    // After the last await, so it matches the settings sent to OpenRouter.
+    final estimate = _estimateNow?.usd;
+    if (c != null) {
       if (_overBudget(estimate) case final reason?) {
         showError(context, reason);
         return;
@@ -555,6 +558,10 @@ class _GenerateScreenState extends State<GenerateScreen> {
         });
         _loadResumable();
         _loadSpend();
+        if (kind == ContentKind.image) {
+          _recentImageCost.clear();
+          _loadRecentCost();
+        }
       }
     }
   }
