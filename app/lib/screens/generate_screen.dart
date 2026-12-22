@@ -253,12 +253,14 @@ class _GenerateScreenState extends State<GenerateScreen> {
 
   String? get _brief => creativeBrief(customer: _customer, campaign: _campaign);
 
-  Future<void> _loadRecentCost() async {
+  /// [refresh] reloads a known average, keeping it until the new one arrives.
+  Future<void> _loadRecentCost({bool refresh = false}) async {
     final model = _model.text;
-    if (_kind != ContentKind.image || _recentImageCost.containsKey(model)) {
+    if (_kind != ContentKind.image ||
+        (!refresh && _recentImageCost.containsKey(model))) {
       return;
     }
-    _recentImageCost[model] = null;
+    _recentImageCost.putIfAbsent(model, () => null);
     try {
       final rows = await _app
           .api('usage_records')
@@ -379,6 +381,15 @@ class _GenerateScreenState extends State<GenerateScreen> {
     if (c != null) {
       await _loadSpend();
       if (!mounted) return;
+      if (_prompt.text.trim() != prompt ||
+          _model.text.trim() != model ||
+          _campaignId != c['id']) {
+        showError(
+          context,
+          'The form changed while checking the budget. Press Generate again.',
+        );
+        return;
+      }
     }
     // After the last await, so it matches the settings sent to OpenRouter.
     final estimate = _estimateNow?.usd;
@@ -558,10 +569,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
         });
         _loadResumable();
         _loadSpend();
-        if (kind == ContentKind.image) {
-          _recentImageCost.clear();
-          _loadRecentCost();
-        }
+        if (kind == ContentKind.image) _loadRecentCost(refresh: true);
       }
     }
   }
