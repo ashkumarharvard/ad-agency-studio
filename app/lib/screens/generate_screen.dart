@@ -221,7 +221,10 @@ class _GenerateScreenState extends State<GenerateScreen> {
         : approved.contains(preferred)
         ? preferred!
         : (approved.firstOrNull ?? '');
+    // Without the model's catalog entry its audio support is unknown, so keep the choice.
+    final audio = _settings.audio;
     _settings.fit(_kind, _caps);
+    if (!catalog.any((m) => m.id == _model.text)) _settings.audio = audio;
     _loadRecentCost();
   }
 
