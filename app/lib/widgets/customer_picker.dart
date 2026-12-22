@@ -29,7 +29,7 @@ class CustomerCampaignPicker extends StatelessWidget {
     // Artists are only offered campaigns a manager has assigned them to.
     final noCampaigns = AppScope.of(context).isManager
         ? 'This customer has no active campaigns. Create one under Campaigns.'
-        : 'No campaigns for this customer are assigned to you. '
+        : 'No active campaigns for this customer are assigned to you. '
               'A manager assigns artists on the Campaigns page.';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
