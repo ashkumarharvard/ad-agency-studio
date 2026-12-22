@@ -30,7 +30,7 @@ class InvitesScreen extends StatelessWidget {
                     child: ListTile(
                       leading: const Icon(Icons.mail_outline),
                       title: Text(
-                        'Join agency #${i['agency_id']} as ${i['role']}',
+                        'Join ${s.inviteAgencyNames[i['agency_id']] ?? 'agency #${i['agency_id']}'} as ${i['role']}',
                       ),
                       subtitle: Text('Invited ${fmtDateTime(i['created'])}'),
                       trailing: FilledButton(

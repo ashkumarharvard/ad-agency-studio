@@ -22,9 +22,13 @@ class AppState extends ChangeNotifier {
   String? userId;
   String email = '';
   bool isAdmin = false;
+
+  /// Signed in with a manager-set temporary password that must be replaced first.
+  bool mustChangePassword = false;
   List<Rec> memberships = [];
   List<Rec> agencies = [];
   List<Rec> pendingInvites = [];
+  Map<int, String> inviteAgencyNames = {};
   Rec? agency;
   bool loading = true;
 
@@ -124,9 +128,11 @@ class AppState extends ChangeNotifier {
     userId = null;
     email = '';
     isAdmin = false;
+    mustChangePassword = false;
     memberships = [];
     agencies = [];
     pendingInvites = [];
+    inviteAgencyNames = {};
     agency = null;
     approvedModels = {};
     notifyListeners();
@@ -139,8 +145,29 @@ class AppState extends ChangeNotifier {
     email = u.email ?? '';
     final me = await api('me').read(RecordId.parse(u.id));
     isAdmin = me['admin'] == 1;
+    mustChangePassword = await _hasTemporaryPassword();
     await refresh();
     announcements.start();
+  }
+
+  Future<bool> _hasTemporaryPassword() async {
+    try {
+      final r = await client.fetch('/api/agency/me/password-status');
+      return jsonDecode(r.body)['must_change'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Signs in with the manager's temporary password and replaces it with [next].
+  Future<void> activateInvitedLogin(
+    String email,
+    String temporary,
+    String next,
+  ) async {
+    await client.login(email.trim(), temporary);
+    _onAuthChange(client, client.tokens());
+    await changePassword(temporary, next);
   }
 
   /// Reloads memberships, visible agencies and pending invites.
@@ -156,6 +183,13 @@ class AppState extends ChangeNotifier {
               '${i['email']}'.toLowerCase() == email.toLowerCase(),
         )
         .toList();
+    inviteAgencyNames = {
+      for (final a
+          in pendingInvites.isEmpty
+              ? const <Rec>[]
+              : await listAll('agency_names'))
+        a['id'] as int: '${a['name']}',
+    };
     final prevId = agency?['id'] ?? _prefs?.getInt('agency_id');
     final selectable = isAdmin
         ? agencies
@@ -234,6 +268,35 @@ class AppState extends ChangeNotifier {
   }
 
   /// Creates a verified account via the TrailBase admin API (admins only).
+  /// Creates a verified login for an artist with a pending invitation (no email needed).
+  /// Returns false, changing nothing, when the email already has an account.
+  Future<bool> createArtistLogin(String email, String password) async {
+    final r = await client.fetch(
+      '/api/agency/team/artist-login',
+      method: Method.post,
+      body: jsonEncode({
+        'agency_id': agencyId,
+        'email': email.trim(),
+        'password': password,
+      }),
+    );
+    return jsonDecode(r.body)['existing_account'] != true;
+  }
+
+  Future<void> changePassword(String current, String next) async {
+    await client.fetch(
+      '/api/auth/v1/change_password',
+      method: Method.post,
+      body: jsonEncode({
+        'old_password': current,
+        'new_password': next,
+        'new_password_repeat': next,
+      }),
+    );
+    // TrailBase ends every session on a password change; sign back in with the new one.
+    await login(client.user()?.email ?? email, next);
+  }
+
   Future<void> adminCreateUser(String email, String password) async {
     await client.fetch(
       '/api/_admin/user',

@@ -261,7 +261,7 @@ customer, and every customer's app registers the same redirect URIs.
 calendar items; "Publish now" queues an item for the next run. Instagram fetches media from a signed
 `https://studio.example.com/api/agency/media/...` URL, so the public URL must be reachable from the internet.
 
-**Email:** configure SMTP in the TrailBase admin UI (Settings → Email) so self-registered users can verify their address.
+**Email:** configure SMTP in the TrailBase admin UI (Settings → Email) so self-registered users can verify their address. Without SMTP, self sign-up fails; managers instead set a temporary password when inviting an artist on the Team page (or with the key button on a pending invitation). The artist chooses "Invited? Set up your account" and enters the email, the temporary password and a new password. The account can't join an agency until the temporary password is replaced.
 
 ### Updating
 
@@ -304,4 +304,4 @@ permissions and encrypted backups as above.
 - OpenRouter has no credit-purchase API; "Buy credits" opens OpenRouter's checkout.
 - Subscription state comes from Stripe webhooks; admins can still mark payments paid manually.
 - TikTok accepts video posts only; Instagram accepts images and videos (reels), not text-only posts.
-- New self-registered accounts need email verification (configure SMTP in TrailBase); admins can create verified manager accounts in-app.
+- New self-registered accounts need email verification (configure SMTP in TrailBase). Without it, admins create verified manager accounts in-app and managers create artist logins with a temporary password on the Team page. Those logins are only created for emails with a pending invitation that have no account yet; existing accounts are never changed.

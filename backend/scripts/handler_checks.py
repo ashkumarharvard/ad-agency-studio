@@ -218,3 +218,41 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     expect("subscription deletion accepted", stripe_event(base, deleted)[0], True)
     s, a = call("GET", f"/api/records/v1/agencies/{agency}", None, mgr)
     expect("deleted subscription cancels agency", 200 if a["subscription_status"] == "cancelled" else 500, True)
+
+    # --- Manager-created artist logins (no verification email needed) ---
+    em, path = "temp.artist@example.com", "/api/agency/team/artist-login"
+    login_req = lambda tok, email=em, pw="temppass123": call("POST", path, {"agency_id": agency, "email": email, "password": pw}, tok)[0]
+    expect("artist login needs a pending invitation", login_req(mgr), False)
+    create("invites", {"agency_id": agency, "email": em, "role": "artist", "invited_by": mgr["sub"]}, mgr)
+    expect("artist cannot create logins", login_req(art), False)
+    expect("short temporary password rejected", login_req(mgr, pw="short"), False)
+    expect("manager creates artist login", login_req(mgr), True)
+    s, b = call("POST", path, {"agency_id": agency, "email": em, "password": "other12345"}, mgr)
+    expect("second login leaves the account alone", s if b.get("existing_account") is True else 500, True)
+    s, tok = call("POST", "/api/auth/v1/login", {"email": em, "password": "temppass123"})
+    expect("artist signs in with the temporary password", s, True)
+    if s == 200:
+        sub = json.loads(base64.urlsafe_b64decode(tok["auth_token"].split(".")[1] + "=="))["sub"]
+        member = {"agency_id": agency, "user": sub, "role": "artist", "email": em}
+        s, st = call("GET", "/api/agency/me/password-status", None, tok)
+        expect("temporary password must be changed", s if st.get("must_change") is True else 500, True)
+        expect("cannot join before choosing a new password", create("members", member, tok)[0], False)
+        change = lambda old: call("POST", "/api/auth/v1/change_password", {"old_password": old, "new_password": "artistown123", "new_password_repeat": "artistown123"}, tok)[0]
+        expect("wrong temporary password cannot change it", change("wrongpass123"), False)
+        expect("artist sets own password", change("temppass123"), True)
+        expect("temporary password no longer works", call("POST", "/api/auth/v1/login", {"email": em, "password": "temppass123"})[0], False)
+        s, tok = call("POST", "/api/auth/v1/login", {"email": em, "password": "artistown123"})
+        expect("artist signs in with own password", s, True)
+        s, st = call("GET", "/api/agency/me/password-status", None, tok)
+        expect("no password change needed afterwards", s if st.get("must_change") is False else 500, True)
+        expect("artist accepts the invitation", create("members", member, tok)[0], True)
+    dual = "dual.invite@example.com"
+    create("invites", {"agency_id": agency, "email": dual, "role": "artist", "invited_by": mgr["sub"]}, mgr)
+    other_agency = create("agencies", {"name": "Other Co"}, admin)[1]
+    create("invites", {"agency_id": int(other_agency), "email": dual, "role": "manager", "invited_by": admin["sub"]}, admin)
+    expect("no login for an email with another pending invitation", login_req(mgr, email=dual), False)
+    create("invites", {"agency_id": agency, "email": "admin@example.com", "role": "artist", "invited_by": mgr["sub"]}, mgr)
+    s, b = call("POST", path, {"agency_id": agency, "email": "admin@example.com", "password": "temppass123"}, mgr)
+    expect("existing account is invited without a new password", s if b.get("existing_account") is True else 500, True)
+    s, _ = call("POST", "/api/auth/v1/login", {"email": "admin@example.com", "password": "devpassword123"})
+    expect("existing account keeps its password", s, True)

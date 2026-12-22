@@ -4,6 +4,7 @@ import '../state/app_state.dart';
 import '../theme/brand.dart';
 import '../widgets/adaptive.dart';
 import '../widgets/announcements.dart';
+import '../widgets/common.dart';
 import 'admin_overview_screen.dart';
 import 'admin_screen.dart';
 import 'billing_screen.dart';
@@ -479,9 +480,73 @@ class _AgencyPicker extends StatelessWidget {
   }
 }
 
-/// Account button: email, role, Refresh and Sign out in one menu.
+/// Account button: email, role, Refresh, Change password and Sign out in one menu.
 class _AccountMenu extends StatelessWidget {
   const _AccountMenu();
+
+  Future<void> _changePassword(BuildContext context) async {
+    final s = AppScope.read(context);
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final form = GlobalKey<FormState>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Change password'),
+        content: Form(
+          key: form,
+          child: DialogForm(
+            width: 400,
+            children: [
+              TextFormField(
+                controller: current,
+                obscureText: true,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Current password',
+                ),
+              ),
+              TextFormField(
+                controller: next,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'New password (min 8 chars)',
+                ),
+                validator: (v) =>
+                    (v ?? '').length < 8 ? 'Use at least 8 characters' : null,
+              ),
+              TextFormField(
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Repeat new password',
+                ),
+                validator: (v) =>
+                    v != next.text ? 'Passwords don\'t match' : null,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(c, true);
+            },
+            child: const Text('Change'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await guard(
+      context,
+      () => s.changePassword(current.text, next.text),
+      success: 'Password changed',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -508,6 +573,11 @@ class _AccountMenu extends StatelessWidget {
           leadingIcon: const Icon(Icons.refresh),
           onPressed: s.refresh,
           child: const Text('Refresh'),
+        ),
+        MenuItemButton(
+          leadingIcon: const Icon(Icons.password),
+          onPressed: () => _changePassword(context),
+          child: const Text('Change password'),
         ),
         MenuItemButton(
           leadingIcon: const Icon(Icons.logout),

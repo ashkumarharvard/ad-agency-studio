@@ -29,6 +29,12 @@ record_apis: [
     delete_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
   },
   {
+    name: "agency_names"
+    table_name: "agency_names_view"
+    acl_authenticated: [READ]
+    read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.id) OR EXISTS(SELECT 1 FROM invites WHERE invites.agency_id = _ROW_.id AND invites.email = (SELECT email FROM _user WHERE id = _USER_.id) AND invites.accepted = 0)"
+  },
+  {
     name: "invites"
     table_name: "invites"
     acl_authenticated: [CREATE, READ, DELETE]
@@ -40,7 +46,7 @@ record_apis: [
     name: "members"
     table_name: "members"
     acl_authenticated: [CREATE, READ, UPDATE, DELETE]
-    create_access_rule: "_REQ_.user = _USER_.id AND _REQ_.email = (SELECT email FROM _user WHERE id = _USER_.id) AND EXISTS(SELECT 1 FROM invites WHERE invites.agency_id = _REQ_.agency_id AND invites.email = _REQ_.email AND invites.role = _REQ_.role AND invites.accepted = 0)"
+    create_access_rule: "_REQ_.user = _USER_.id AND _REQ_.email = (SELECT email FROM _user WHERE id = _USER_.id) AND EXISTS(SELECT 1 FROM invites WHERE invites.agency_id = _REQ_.agency_id AND invites.email = _REQ_.email AND invites.role = _REQ_.role AND invites.accepted = 0) AND NOT EXISTS(SELECT 1 FROM temp_logins t JOIN _user u ON u.id = t.user WHERE t.user = _USER_.id AND u.password_hash = t.password_hash)"
     read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id)"
     update_access_rule: "_ROW_.user = _USER_.id AND _REQ_.role IS NULL AND _REQ_.agency_id IS NULL AND _REQ_.user IS NULL AND _REQ_.email IS NULL"
     delete_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR (EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.agency_id AND role = 'manager') AND _ROW_.role = 'artist')"

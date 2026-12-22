@@ -5,6 +5,9 @@ import pathlib
 
 ADMIN = "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
 MY_EMAIL = "(SELECT email FROM _user WHERE id = _USER_.id)"
+# The user still has the temporary password a manager set (see temp_logins).
+TEMP_PASSWORD = ("EXISTS(SELECT 1 FROM temp_logins t JOIN _user u ON u.id = t.user"
+                 " WHERE t.user = _USER_.id AND u.password_hash = t.password_hash)")
 
 
 def member(agency):
@@ -54,6 +57,9 @@ APIS = [
          read=f"{ADMIN} OR {member('_ROW_.id')}",
          update=f"{ADMIN} OR ({manager('_ROW_.id')} AND {all_null(AGENCY_SERVER)})",
          delete=ADMIN),
+    dict(name="agency_names", table="agency_names_view", acl=["READ"],
+         read=(f"{ADMIN} OR {member('_ROW_.id')} OR EXISTS(SELECT 1 FROM invites WHERE invites.agency_id = _ROW_.id"
+               f" AND invites.email = {MY_EMAIL} AND invites.accepted = 0)")),
     dict(name="invites", table="invites", acl=["CREATE", "READ", "DELETE"],
          create=(f"_REQ_.invited_by = _USER_.id AND (({ADMIN} AND _REQ_.role = 'manager')"
                  f" OR ({manager('_REQ_.agency_id')} AND _REQ_.role = 'artist'))"),
@@ -62,7 +68,7 @@ APIS = [
     dict(name="members", table="members", acl=["CREATE", "READ", "UPDATE", "DELETE"],
          create=(f"_REQ_.user = _USER_.id AND _REQ_.email = {MY_EMAIL} AND EXISTS(SELECT 1 FROM invites"
                  " WHERE invites.agency_id = _REQ_.agency_id AND invites.email = _REQ_.email"
-                 " AND invites.role = _REQ_.role AND invites.accepted = 0)"),
+                 f" AND invites.role = _REQ_.role AND invites.accepted = 0) AND NOT {TEMP_PASSWORD}"),
          read=f"{ADMIN} OR {member('_ROW_.agency_id')}",
          update=("_ROW_.user = _USER_.id AND _REQ_.role IS NULL AND _REQ_.agency_id IS NULL"
                  " AND _REQ_.user IS NULL AND _REQ_.email IS NULL"),
