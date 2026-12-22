@@ -37,19 +37,14 @@ pub async fn create_artist_login(mut req: Request) -> Result<JsonResp<Json>, Htt
   )
   .await
   .map_err(internal)?;
-  if !other.is_empty() {
-    return Err(http_err(
-      StatusCode::CONFLICT,
-      "This email has another pending invitation. The artist must sign up with their own password instead.",
-    ));
-  }
   let existing = rows("SELECT 1 FROM _user WHERE email = ?", vec![txt(email.clone())])
     .await
     .map_err(internal)?;
-  if !existing.is_empty() {
+  // One message for both cases, so managers can't probe other agencies' invitations.
+  if !other.is_empty() || !existing.is_empty() {
     return Err(http_err(
       StatusCode::CONFLICT,
-      "This email already has an account. The artist signs in with their own password and accepts the invitation.",
+      "A login can't be created for this email. The artist signs in with their existing account, or signs up with their own password.",
     ));
   }
   // An unfinished self sign-up for the address would otherwise linger beside the new login.
