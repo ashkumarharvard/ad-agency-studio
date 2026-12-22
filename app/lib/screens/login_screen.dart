@@ -137,7 +137,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ...passwordChangeFields(
                           current: _password,
                           next: _next,
-                          currentLabel: 'Temporary password from your manager',
+                          currentLabel: 'Temporary password',
                           onSubmit: _submit,
                         )
                       else
