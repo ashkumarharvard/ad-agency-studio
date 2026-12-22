@@ -293,6 +293,19 @@ create("invites", {"agency_id": int(other), "email": "other.manager@example.com"
 omgr = login("other.manager@example.com")
 create("members", {"agency_id": int(other), "user": omgr["sub"], "role": "manager", "email": "other.manager@example.com"}, omgr)
 
+# --- An existing artist joins a second agency: invited directly, no temporary password ---
+s, _ = create("invites", {"agency_id": int(other), "email": "artist@example.com", "role": "artist", "invited_by": omgr["sub"]}, omgr)
+expect("second agency invites an existing artist", s, True)
+s, b = call("POST", "/api/agency/team/artist-login", {"agency_id": int(other), "email": "artist@example.com", "password": "temppass123"}, omgr)
+expect("existing artist gets no temporary password", s if isinstance(b, dict) and b.get("existing_account") is True else 500, True)
+art = login("artist@example.com")
+s, b = call("GET", f"/api/records/v1/invites?filter[agency_id]={int(other)}", None, art)
+expect("existing artist sees the new invitation", s if s == 200 and len(b["records"]) == 1 else 500, True)
+s, _ = create("members", {"agency_id": int(other), "user": art["sub"], "role": "artist", "email": "artist@example.com"}, art)
+expect("existing artist accepts the second agency", s, True)
+s, b = call("GET", f"/api/records/v1/members?filter[user]={art['sub']}", None, art)
+expect("artist belongs to both agencies", s if s == 200 and len({m["agency_id"] for m in b["records"]}) == 2 else 500, True)
+
 ta, art_events = listen("announcements", art)
 to, other_events = listen("announcements", omgr)
 tad, admin_events = listen("announcements", admin)

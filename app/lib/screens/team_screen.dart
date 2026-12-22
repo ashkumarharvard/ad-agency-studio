@@ -37,24 +37,31 @@ class _TeamScreenState extends State<TeamScreen> {
       );
       return;
     }
-    final ok = await guard(
-      context,
-      () async {
-        await s.api('invites').create({
-          'agency_id': s.agencyId,
-          'email': email,
-          'role': 'artist',
-          'invited_by': s.userId,
-        });
-        if (password.isNotEmpty) {
-          await s.createArtistLogin(email, password);
-        }
-      },
-      success: password.isEmpty ? 'Artist invited' : 'Artist invited with a login. Share the email and temporary password with them.',
-    );
+    var created = false;
+    final ok = await guard(context, () async {
+      await s.api('invites').create({
+        'agency_id': s.agencyId,
+        'email': email,
+        'role': 'artist',
+        'invited_by': s.userId,
+      });
+      if (password.isNotEmpty) {
+        created = await s.createArtistLogin(email, password);
+      }
+    });
     if (ok) {
       _email.clear();
       _password.clear();
+      if (mounted) {
+        showInfo(
+          context,
+          password.isEmpty
+              ? 'Artist invited. They accept the invitation when they sign in.'
+              : created
+              ? 'Artist invited with a login. Share the email and temporary password with them.'
+              : _existingAccount(email),
+        );
+      }
     }
     _reload();
   }
@@ -95,12 +102,26 @@ class _TeamScreenState extends State<TeamScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await guard(
-      context,
-      () => s.createArtistLogin('${invite['email']}', password.text),
-      success: 'Login created. Share the email and temporary password with the artist.',
-    );
+    var created = false;
+    if (await guard(context, () async {
+          created = await s.createArtistLogin(
+            '${invite['email']}',
+            password.text,
+          );
+        }) &&
+        mounted) {
+      showInfo(
+        context,
+        created
+            ? 'Login created. Share the email and temporary password with the artist.'
+            : _existingAccount('${invite['email']}'),
+      );
+    }
   }
+
+  static String _existingAccount(String email) =>
+      'Artist invited. $email already has an account, so no temporary password was set; '
+      'they accept the invitation when they next sign in.';
 
   @override
   Widget build(BuildContext context) {
@@ -128,10 +149,11 @@ class _TeamScreenState extends State<TeamScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Set a temporary password and share it with the artist. They choose '
-                        '"Invited? Set up your account", enter this email, the temporary password and a '
-                        'new password of their own, then accept the invitation. Leave it blank if the '
-                        'artist already has an account or your server sends verification emails.',
+                        'New to the platform? Set a temporary password and share it with the artist. '
+                        'They choose "Invited? Set up your account" and enter this email, the temporary '
+                        'password and a new password of their own. Artists who already have an account '
+                        '(for example, at another agency) need no password: they accept the invitation '
+                        'when they sign in.',
                       ),
                       const SizedBox(height: 16),
                       TextField(

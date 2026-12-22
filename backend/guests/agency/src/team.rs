@@ -7,7 +7,7 @@ use trailbase_wasm::http::{HttpError, Json as JsonResp, Request, StatusCode};
 use crate::util::{auth_json, exec, http_err, int, internal, require_manager, rows, s, txt};
 
 /// Creates a verified login with a temporary password for an artist with a pending invitation
-/// to the caller's agency. Existing accounts are never changed.
+/// to the caller's agency. Existing accounts are never changed: they just accept the invitation.
 pub async fn create_artist_login(mut req: Request) -> Result<JsonResp<Json>, HttpError> {
   let (uid, body) = auth_json(&mut req).await?;
   let agency_id = body["agency_id"]
@@ -30,6 +30,12 @@ pub async fn create_artist_login(mut req: Request) -> Result<JsonResp<Json>, Htt
   let Some(email) = invite.first().map(|r| s(r.first())) else {
     return Err(http_err(StatusCode::NOT_FOUND, "Invite the artist first; there is no pending invitation for this email."));
   };
+  let existing = rows("SELECT 1 FROM _user WHERE email = ?", vec![txt(email.clone())])
+    .await
+    .map_err(internal)?;
+  if !existing.is_empty() {
+    return Ok(JsonResp(json!({ "ok": true, "existing_account": true })));
+  }
   // A login whose password the manager knows must not be able to accept any other invitation.
   let other = rows(
     "SELECT 1 FROM invites WHERE email = ? COLLATE NOCASE AND accepted = 0 AND (agency_id != ? OR role != 'artist') LIMIT 1",
@@ -37,14 +43,10 @@ pub async fn create_artist_login(mut req: Request) -> Result<JsonResp<Json>, Htt
   )
   .await
   .map_err(internal)?;
-  let existing = rows("SELECT 1 FROM _user WHERE email = ?", vec![txt(email.clone())])
-    .await
-    .map_err(internal)?;
-  // One message for both cases, so managers can't probe other agencies' invitations.
-  if !other.is_empty() || !existing.is_empty() {
+  if !other.is_empty() {
     return Err(http_err(
       StatusCode::CONFLICT,
-      "A login can't be created for this email. The artist signs in with their existing account, or signs up with their own password.",
+      "A login can't be created for this email. The artist signs up with their own password instead.",
     ));
   }
   // An unfinished self sign-up for the address would otherwise linger beside the new login.
@@ -66,7 +68,7 @@ pub async fn create_artist_login(mut req: Request) -> Result<JsonResp<Json>, Htt
   )
   .await
   .map_err(internal)?;
-  Ok(JsonResp(json!({ "ok": true })))
+  Ok(JsonResp(json!({ "ok": true, "existing_account": false })))
 }
 
 /// Whether the caller still has a manager-set temporary password and must choose their own.
