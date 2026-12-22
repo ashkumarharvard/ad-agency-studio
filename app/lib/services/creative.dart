@@ -386,10 +386,16 @@ int? maxOutputTokens(ModelCaps caps, Length length) {
         '720p' => '_720p',
         '1080p' => '_1080p',
         '360p' => '_360p',
+        '480p' => '_480p',
         _ => '',
       };
       final base = 'duration_seconds_${s.audio ? 'with' : 'without'}_audio';
-      final rate = caps.videoSkus['$base$suffix'] ?? caps.videoSkus[base];
+      // Some models (e.g. Wan) price by resolution only, with no audio split.
+      final rate =
+          caps.videoSkus['$base$suffix'] ??
+          caps.videoSkus[base] ??
+          caps.videoSkus['duration_seconds$suffix'] ??
+          caps.videoSkus['duration_seconds'];
       return rate == null ? null : (usd: rate * secs, upTo: false);
   }
 }

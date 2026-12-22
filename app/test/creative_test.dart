@@ -48,6 +48,29 @@ void main() {
     },
   );
 
+  test('prices video models without an audio split by resolution', () {
+    final caps = ModelCaps.fromCatalog(ContentKind.video, const {
+      'supported_durations': [2, 5, 10],
+      'supported_resolutions': ['480p', '720p', '1080p'],
+      'generate_audio': true,
+      'pricing_skus': {
+        'duration_seconds_480p': '0.05',
+        'duration_seconds_720p': '0.1',
+        'input_video_seconds_720p': '0.1',
+      },
+    });
+    final s = GenSettings()
+      ..duration = 5
+      ..resolution = '480p'
+      ..audio = false;
+    s.fit(ContentKind.video, caps);
+    expect(caps.audioAlways, isFalse);
+    expect(
+      estimateCost(ContentKind.video, caps, s, promptChars: 0)!.usd,
+      closeTo(0.25, 1e-9),
+    );
+  });
+
   test('keeps audio on for models that always generate it', () {
     final caps = ModelCaps.fromCatalog(ContentKind.video, const {
       'supported_durations': [3, 4, 5, 6, 8, 10],
