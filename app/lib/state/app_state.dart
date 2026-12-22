@@ -28,6 +28,7 @@ class AppState extends ChangeNotifier {
   List<Rec> memberships = [];
   List<Rec> agencies = [];
   List<Rec> pendingInvites = [];
+  Map<int, String> inviteAgencyNames = {};
   Rec? agency;
   bool loading = true;
 
@@ -131,6 +132,7 @@ class AppState extends ChangeNotifier {
     memberships = [];
     agencies = [];
     pendingInvites = [];
+    inviteAgencyNames = {};
     agency = null;
     approvedModels = {};
     notifyListeners();
@@ -181,6 +183,13 @@ class AppState extends ChangeNotifier {
               '${i['email']}'.toLowerCase() == email.toLowerCase(),
         )
         .toList();
+    inviteAgencyNames = {
+      for (final a
+          in pendingInvites.isEmpty
+              ? const <Rec>[]
+              : await listAll('agency_names'))
+        a['id'] as int: '${a['name']}',
+    };
     final prevId = agency?['id'] ?? _prefs?.getInt('agency_id');
     final selectable = isAdmin
         ? agencies

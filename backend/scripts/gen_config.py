@@ -57,6 +57,9 @@ APIS = [
          read=f"{ADMIN} OR {member('_ROW_.id')}",
          update=f"{ADMIN} OR ({manager('_ROW_.id')} AND {all_null(AGENCY_SERVER)})",
          delete=ADMIN),
+    dict(name="agency_names", table="agency_names_view", acl=["READ"],
+         read=(f"{ADMIN} OR {member('_ROW_.id')} OR EXISTS(SELECT 1 FROM invites WHERE invites.agency_id = _ROW_.id"
+               f" AND invites.email = {MY_EMAIL} AND invites.accepted = 0)")),
     dict(name="invites", table="invites", acl=["CREATE", "READ", "DELETE"],
          create=(f"_REQ_.invited_by = _USER_.id AND (({ADMIN} AND _REQ_.role = 'manager')"
                  f" OR ({manager('_REQ_.agency_id')} AND _REQ_.role = 'artist'))"),

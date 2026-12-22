@@ -29,6 +29,12 @@ record_apis: [
     delete_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1)"
   },
   {
+    name: "agency_names"
+    table_name: "agency_names_view"
+    acl_authenticated: [READ]
+    read_access_rule: "EXISTS(SELECT 1 FROM _user WHERE id = _USER_.id AND admin = 1) OR EXISTS(SELECT 1 FROM members WHERE user = _USER_.id AND agency_id = _ROW_.id) OR EXISTS(SELECT 1 FROM invites WHERE invites.agency_id = _ROW_.id AND invites.email = (SELECT email FROM _user WHERE id = _USER_.id) AND invites.accepted = 0)"
+  },
+  {
     name: "invites"
     table_name: "invites"
     acl_authenticated: [CREATE, READ, DELETE]
