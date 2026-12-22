@@ -257,6 +257,8 @@ class AppState extends ChangeNotifier {
         'new_password_repeat': next,
       }),
     );
+    // TrailBase ends every session on a password change; sign back in with the new one.
+    await login(email, next);
   }
 
   Future<void> adminCreateUser(String email, String password) async {
