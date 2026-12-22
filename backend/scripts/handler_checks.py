@@ -233,6 +233,11 @@ def run(call, create, count, expect, admin, mgr, art, agency, image_content, bas
     if s == 200:
         sub = json.loads(base64.urlsafe_b64decode(tok["auth_token"].split(".")[1] + "=="))["sub"]
         expect("artist accepts the invitation", create("members", {"agency_id": agency, "user": sub, "role": "artist", "email": em}, tok)[0], True)
+    dual = "dual.invite@example.com"
+    create("invites", {"agency_id": agency, "email": dual, "role": "artist", "invited_by": mgr["sub"]}, mgr)
+    other_agency = create("agencies", {"name": "Other Co"}, admin)[1]
+    create("invites", {"agency_id": int(other_agency), "email": dual, "role": "manager", "invited_by": admin["sub"]}, admin)
+    expect("no login for an email with another pending invitation", login_req(mgr, email=dual), False)
     create("invites", {"agency_id": agency, "email": "admin@example.com", "role": "artist", "invited_by": mgr["sub"]}, mgr)
     expect("existing accounts are never overwritten", login_req(mgr, email="admin@example.com"), False)
     s, _ = call("POST", "/api/auth/v1/login", {"email": "admin@example.com", "password": "devpassword123"})

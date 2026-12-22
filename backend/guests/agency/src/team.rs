@@ -28,6 +28,19 @@ pub async fn create_artist_login(mut req: Request) -> Result<JsonResp<Json>, Htt
   let Some(email) = invite.first().map(|r| s(r.first())) else {
     return Err(http_err(StatusCode::NOT_FOUND, "Invite the artist first; there is no pending invitation for this email."));
   };
+  // A login whose password the manager knows must not be able to accept any other invitation.
+  let other = rows(
+    "SELECT 1 FROM invites WHERE email = ? COLLATE NOCASE AND accepted = 0 AND (agency_id != ? OR role != 'artist') LIMIT 1",
+    vec![txt(email.clone()), int(agency_id)],
+  )
+  .await
+  .map_err(internal)?;
+  if !other.is_empty() {
+    return Err(http_err(
+      StatusCode::CONFLICT,
+      "This email has another pending invitation. The artist must sign up with their own password instead.",
+    ));
+  }
   let existing = rows("SELECT 1 FROM _user WHERE email = ?", vec![txt(email.clone())])
     .await
     .map_err(internal)?;
