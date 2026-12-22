@@ -254,8 +254,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
   String? get _brief => creativeBrief(customer: _customer, campaign: _campaign);
 
   /// [refresh] reloads a known average, keeping it until the new one arrives.
-  Future<void> _loadRecentCost({bool refresh = false}) async {
-    final model = _model.text;
+  Future<void> _loadRecentCost({String? model, bool refresh = false}) async {
+    model ??= _model.text;
     if (_kind != ContentKind.image ||
         (!refresh && _recentImageCost.containsKey(model))) {
       return;
@@ -279,10 +279,11 @@ class _GenerateScreenState extends State<GenerateScreen> {
               when c > 0)
             c.toDouble(),
       ];
-      if (costs.isNotEmpty && mounted) {
+      if (mounted) {
         setState(
-          () => _recentImageCost[model] =
-              costs.reduce((a, b) => a + b) / costs.length,
+          () => _recentImageCost[model!] = costs.isEmpty
+              ? null
+              : costs.reduce((a, b) => a + b) / costs.length,
         );
       }
     } catch (_) {
@@ -569,7 +570,9 @@ class _GenerateScreenState extends State<GenerateScreen> {
         });
         _loadResumable();
         _loadSpend();
-        if (kind == ContentKind.image) _loadRecentCost(refresh: true);
+        if (kind == ContentKind.image) {
+          _loadRecentCost(model: model, refresh: true);
+        }
       }
     }
   }
