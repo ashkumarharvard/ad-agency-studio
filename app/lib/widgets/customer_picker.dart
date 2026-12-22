@@ -26,6 +26,11 @@ class CustomerCampaignPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final own = campaigns.where((c) => c['customer_id'] == customerId);
+    // Artists are only offered campaigns a manager has assigned them to.
+    final noCampaigns = AppScope.of(context).isManager
+        ? 'This customer has no active campaigns. Create one under Campaigns.'
+        : 'No campaigns for this customer are assigned to you. '
+              'A manager assigns artists on the Campaigns page.';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -64,6 +69,8 @@ class CustomerCampaignPicker extends StatelessWidget {
           decoration: InputDecoration(
             labelText: 'Campaign (optional)',
             border: border,
+            helperText: customerId != null && own.isEmpty ? noCampaigns : null,
+            helperMaxLines: 3,
           ),
           items: [
             const DropdownMenuItem(value: null, child: Text('No campaign')),
