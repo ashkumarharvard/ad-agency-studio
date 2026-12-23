@@ -1,15 +1,16 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:video_player_media_kit/video_player_media_kit.dart';
+import 'package:media_kit/media_kit.dart';
 
 import 'screens/set_password_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'state/app_state.dart';
+import 'widgets/media_view.dart' show useMediaKit;
 import 'theme/brand.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  VideoPlayerMediaKit.ensureInitialized(linux: true);
+  if (useMediaKit) MediaKit.ensureInitialized();
   final state = AppState();
   runApp(AppScope(state: state, child: const AdAgencyApp()));
   await state.init();
