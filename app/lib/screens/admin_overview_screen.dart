@@ -443,24 +443,24 @@ class _PlatformPane extends StatelessWidget {
         const SizedBox(height: 8),
         if (d.contents.isEmpty) const Text('Nothing created yet.'),
         if (d.contents.isNotEmpty)
-          HorizontalScroll(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          SizedBox(
+            height: 210,
+            child: HorizontalScroll.builder(
+              itemCount: d.contents.length.clamp(0, 20),
               spacing: 8,
-              children: [
-                for (final c in d.contents.take(20))
-                  SizedBox(
-                    width: 150,
-                    height: 198,
-                    child: _ContentTile(
-                      content: c,
-                      caption:
-                          '${d.agencyNames[c['agency_id']] ?? ''}\n'
-                          '${d.customerNames[c['customer_id']] ?? 'No customer'}',
-                      onTap: () => _showContent(context, d, c),
-                    ),
+              itemBuilder: (ctx, i) {
+                final c = d.contents[i];
+                return SizedBox(
+                  width: 150,
+                  child: _ContentTile(
+                    content: c,
+                    caption:
+                        '${d.agencyNames[c['agency_id']] ?? ''}\n'
+                        '${d.customerNames[c['customer_id']] ?? 'No customer'}',
+                    onTap: () => _showContent(ctx, d, c),
                   ),
-              ],
+                );
+              },
             ),
           ),
       ],
