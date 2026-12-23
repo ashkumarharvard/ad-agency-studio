@@ -21,6 +21,7 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
       s.listAll('campaign_artists', filters: s.agencyFilter()),
       s.listAll('members', filters: s.agencyFilter(), order: ['email']),
       s.listAll('customers_view', filters: s.agencyFilter(), order: ['name']),
+      s.listAll('campaign_spend_view', filters: s.agencyFilter()),
     ]);
   }
 
@@ -41,6 +42,12 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
         k: TextEditingController(text: '${c?[k] ?? ''}'),
     };
     var status = '${c?['status'] ?? 'active'}';
+    final budget = TextEditingController(
+      text: c?['budget_usd'] == null ? '' : '${c!['budget_usd']}',
+    );
+    var period = '${c?['budget_period'] ?? 'total'}';
+    String? budgetError;
+    double? budgetUsd;
     int? start = c?['start_date'];
     int? end = c?['end_date'];
     final ok = await showDialog<bool>(
@@ -114,6 +121,38 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
                       ),
                   ],
                 ),
+                TextField(
+                  controller: budget,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Budget in US dollars (optional)',
+                    prefixText: '\$ ',
+                    helperText:
+                        'Generation stops once this campaign has spent this much. '
+                        'Leave empty for no limit.',
+                    helperMaxLines: 2,
+                    errorText: budgetError,
+                  ),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: period,
+                  decoration: const InputDecoration(
+                    labelText: 'Budget applies to',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'total',
+                      child: Text('The whole campaign'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'monthly',
+                      child: Text('Each calendar month (UTC)'),
+                    ),
+                  ],
+                  onChanged: (v) => set(() => period = v!),
+                ),
                 DropdownButtonFormField<String>(
                   initialValue: status,
                   decoration: const InputDecoration(labelText: 'Status'),
@@ -145,7 +184,22 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
+                onPressed: () {
+                  var t = budget.text.trim();
+                  if (RegExp(r'^\d{1,3}(,\d{3})+(\.\d*)?$').hasMatch(t)) {
+                    t = t.replaceAll(',', '');
+                  }
+                  final v = t.isEmpty ? null : double.tryParse(t);
+                  if (t.isNotEmpty && (v == null || v < 0 || !v.isFinite)) {
+                    set(
+                      () =>
+                          budgetError = 'Enter an amount such as 250 or 99.50',
+                    );
+                    return;
+                  }
+                  budgetUsd = v;
+                  Navigator.pop(ctx, true);
+                },
                 child: const Text('Save'),
               ),
             ],
@@ -162,6 +216,8 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
       'status': status,
       'start_date': start,
       'end_date': end,
+      'budget_usd': budgetUsd,
+      'budget_period': period,
     };
     final saved = await guard(context, () async {
       if (c == null) {
@@ -278,6 +334,7 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
           final links = d[1];
           final members = d[2];
           final customers = d[3];
+          final spend = {for (final r in d[4]) r['id']: r};
           String customerOf(Rec c) =>
               '${customers.where((x) => x['id'] == c['customer_id']).firstOrNull?['name'] ?? 'No customer'}';
           String emailOf(String user) =>
@@ -359,6 +416,19 @@ class _CampaignsScreenState extends State<CampaignsScreen> {
                             ),
                             const SizedBox(height: 8),
                             Text('Objective: ${c['objective']}'),
+                            if (budgetOf(spend[c['id']]) case final b?) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                b.text,
+                                style: b.left > 0
+                                    ? null
+                                    : TextStyle(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .error,
+                                      ),
+                              ),
+                            ],
                             const SizedBox(height: 8),
                             Wrap(
                               spacing: 8,

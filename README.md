@@ -99,6 +99,10 @@ flutter build linux --release --dart-define=TRAILBASE_URL=http://127.0.0.1:4000
   and audio, limited to what the selected model's OpenRouter catalog entry accepts.
 - **Cost estimate:** text is an upper bound from the length cap; video uses the model's per-second SKUs;
   image uses the average of recent generations with that model.
+- **Campaign budget:** managers can set an optional US dollar limit per campaign, for the whole campaign or
+  per calendar month (UTC). Generate shows what is spent and left. TrailBase refuses a generation (403)
+  whose estimate exceeds what is left, counting running generations at their estimate and finished ones
+  at OpenRouter's billed cost (else the recorded cost). Models without an estimate can overrun once.
 - **Attached photo:** a JPEG/PNG/WebP (10 MB max) from the device or the customer's Library is sent as a
   base64 data URL: `input_references` for image edits, `frame_images` (first frame) for video, and an
   `image_url` message part for text models with image input. Only the file name is stored with the result.

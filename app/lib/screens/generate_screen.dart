@@ -35,6 +35,9 @@ class _GenerateScreenState extends State<GenerateScreen> {
   final _model = TextEditingController();
   List<Rec> _campaigns = [];
   int? _campaignId;
+
+  /// The chosen campaign's spend against its budget (campaign_spend_view).
+  Rec? _spend;
   List<Rec> _customers = [];
   int? _customerId;
   List<OpenRouterModel> _models = [];
@@ -250,12 +253,14 @@ class _GenerateScreenState extends State<GenerateScreen> {
 
   String? get _brief => creativeBrief(customer: _customer, campaign: _campaign);
 
-  Future<void> _loadRecentCost() async {
-    final model = _model.text;
-    if (_kind != ContentKind.image || _recentImageCost.containsKey(model)) {
+  /// [refresh] reloads a known average, keeping it until the new one arrives.
+  Future<void> _loadRecentCost({String? model, bool refresh = false}) async {
+    model ??= _model.text;
+    if (_kind != ContentKind.image ||
+        (!refresh && _recentImageCost.containsKey(model))) {
       return;
     }
-    _recentImageCost[model] = null;
+    _recentImageCost.putIfAbsent(model, () => null);
     try {
       final rows = await _app
           .api('usage_records')
@@ -274,10 +279,11 @@ class _GenerateScreenState extends State<GenerateScreen> {
               when c > 0)
             c.toDouble(),
       ];
-      if (costs.isNotEmpty && mounted) {
+      if (mounted) {
         setState(
-          () => _recentImageCost[model] =
-              costs.reduce((a, b) => a + b) / costs.length,
+          () => _recentImageCost[model!] = costs.isEmpty
+              ? null
+              : costs.reduce((a, b) => a + b) / costs.length,
         );
       }
     } catch (_) {
@@ -295,6 +301,45 @@ class _GenerateScreenState extends State<GenerateScreen> {
 
   Rec? get _campaign =>
       _campaigns.where((c) => c['id'] == _campaignId).firstOrNull;
+
+  Future<void> _loadSpend() async {
+    final id = _campaignId;
+    Rec? spend;
+    if (id != null) {
+      try {
+        spend = await _app
+            .api('campaign_spend_view')
+            .read(RecordId.integer(id));
+      } catch (_) {
+        // The server still enforces the budget.
+      }
+    }
+    if (mounted && id == _campaignId) setState(() => _spend = spend);
+  }
+
+  ({double usd, bool upTo})? get _estimateNow => estimateCost(
+    _kind,
+    _caps,
+    _settings,
+    promptChars: _prompt.text.length + (_brief?.length ?? 0) + 200,
+    recentImageCost: _recentImageCost[_model.text],
+  );
+
+  /// Why the campaign budget can't cover a generation costing [usd], or null if it can.
+  String? _overBudget(double? usd) {
+    final b = budgetOf(_spend);
+    if (b == null) return null;
+    if (b.left <= 0) {
+      return 'This campaign has used its budget (${money(b.spent)} of ${money(b.budget)}). '
+          'A manager can raise it on the Campaigns page.';
+    }
+    if ((usd ?? 0) > b.left + 1e-9) {
+      return 'The estimated cost (${money(usd!)}) is more than the ${money(b.left)} '
+          "left in this campaign's budget. Choose a cheaper model or setting, "
+          'or ask a manager to raise the budget.';
+    }
+    return null;
+  }
 
   Future<void> _generate() async {
     final s = AppScope.read(context);
@@ -334,6 +379,27 @@ class _GenerateScreenState extends State<GenerateScreen> {
       return;
     }
     if (!mounted) return;
+    if (c != null) {
+      await _loadSpend();
+      if (!mounted) return;
+      if (_prompt.text.trim() != prompt ||
+          _model.text.trim() != model ||
+          _campaignId != c['id']) {
+        showError(
+          context,
+          'The form changed while checking the budget. Press Generate again.',
+        );
+        return;
+      }
+    }
+    // After the last await, so it matches the settings sent to OpenRouter.
+    final estimate = _estimateNow?.usd;
+    if (c != null) {
+      if (_overBudget(estimate) case final reason?) {
+        showError(context, reason);
+        return;
+      }
+    }
     final kind = _kind;
     final caps = _caps;
     final att = _attachment;
@@ -373,6 +439,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
           'model': model,
           'prompt': prompt,
           'status': 'started',
+          'estimated_cost': estimate,
           'request': jsonEncode({
             'full_prompt': fullPrompt,
             'settings': settings,
@@ -385,10 +452,16 @@ class _GenerateScreenState extends State<GenerateScreen> {
           _busy = false;
           _progress = null;
         });
+        final budgeted =
+            e is HttpException && e.status == 403 && budgetOf(_spend) != null;
         showError(
           context,
-          'Generation not started: its cost could not be recorded (${errorText(e)}).',
+          budgeted
+              ? "Generation not started: this campaign's budget does not cover it. "
+                    'A manager can raise the budget on the Campaigns page.'
+              : 'Generation not started: its cost could not be recorded (${errorText(e)}).',
         );
+        if (budgeted) _loadSpend();
       }
       return;
     }
@@ -496,6 +569,10 @@ class _GenerateScreenState extends State<GenerateScreen> {
           _progress = null;
         });
         _loadResumable();
+        _loadSpend();
+        if (kind == ContentKind.image) {
+          _loadRecentCost(model: model, refresh: true);
+        }
       }
     }
   }
@@ -524,6 +601,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
       _modelError = null;
       _customerId = u['customer_id'];
       _campaignId = u['campaign_id'];
+      _spend = null;
       _applyModels(s);
       _model.text = '${u['model'] ?? ''}';
       _prompt.text = '${u['prompt'] ?? ''}';
@@ -623,13 +701,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
   }
 
   Widget _estimate(ThemeData theme) {
-    final e = estimateCost(
-      _kind,
-      _caps,
-      _settings,
-      promptChars: _prompt.text.length + (_brief?.length ?? 0) + 200,
-      recentImageCost: _recentImageCost[_model.text],
-    );
+    final e = _estimateNow;
     final text = switch ((e, _kind)) {
       (null, ContentKind.image) =>
         'Estimated cost appears after the first image with this model.',
@@ -642,7 +714,9 @@ class _GenerateScreenState extends State<GenerateScreen> {
       ((usd: final usd, upTo: false)?, _) =>
         'Estimated cost: about ${money(usd)}',
     };
-    return Row(
+    final budget = budgetOf(_spend);
+    final over = _overBudget(e?.usd);
+    final row = Row(
       children: [
         Icon(
           Icons.payments_outlined,
@@ -651,6 +725,32 @@ class _GenerateScreenState extends State<GenerateScreen> {
         ),
         const SizedBox(width: 8),
         Expanded(child: Text(text, style: theme.textTheme.bodySmall)),
+      ],
+    );
+    if (budget == null) return row;
+    final color = over == null ? null : theme.colorScheme.error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        row,
+        const SizedBox(height: 4),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.account_balance_wallet_outlined,
+              size: 18,
+              color: color ?? theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                over ?? budget.text,
+                style: theme.textTheme.bodySmall?.copyWith(color: color),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -747,13 +847,17 @@ class _GenerateScreenState extends State<GenerateScreen> {
           // A result is saved under the customer and campaign it was generated for.
           enabled: !_busy && _pending == null,
           border: const OutlineInputBorder(),
-          onChanged: (cu, ca) => setState(() {
-            _customerId = cu;
-            _campaignId = ca;
-            if (_attachment?.customerId case final id? when id != cu) {
-              _attachment = null;
-            }
-          }),
+          onChanged: (cu, ca) {
+            setState(() {
+              _customerId = cu;
+              if (_campaignId != ca) _spend = null;
+              _campaignId = ca;
+              if (_attachment?.customerId case final id? when id != cu) {
+                _attachment = null;
+              }
+            });
+            _loadSpend();
+          },
         ),
         if (_brief case final brief?)
           ExpansionTile(
