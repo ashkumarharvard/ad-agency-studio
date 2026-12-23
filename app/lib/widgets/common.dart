@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trailbase/trailbase.dart';
@@ -345,3 +347,68 @@ String contactSummary(Rec? r) => [
   r?['contact_email'],
   r?['contact_phone'],
 ].where((v) => v != null && '$v'.isNotEmpty).join(' · ');
+
+/// Horizontal scrolling for wide content (tables, strips) with an always-visible scrollbar.
+/// Material only adds desktop scrollbars to vertical scroll views; mouse users can also drag.
+class HorizontalScroll extends StatefulWidget {
+  final Widget? child;
+  final int itemCount;
+  final IndexedWidgetBuilder? itemBuilder;
+  final double spacing;
+  const HorizontalScroll({super.key, required Widget this.child})
+    : itemCount = 0,
+      itemBuilder = null,
+      spacing = 0;
+
+  /// Lazily built items, for long strips such as image tiles; needs a bounded height.
+  const HorizontalScroll.builder({
+    super.key,
+    required this.itemCount,
+    required IndexedWidgetBuilder this.itemBuilder,
+    this.spacing = 0,
+  }) : child = null;
+
+  @override
+  State<HorizontalScroll> createState() => _HorizontalScrollState();
+}
+
+class _HorizontalScrollState extends State<HorizontalScroll> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const padding = EdgeInsets.only(bottom: 14);
+    final builder = widget.itemBuilder;
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(
+        scrollbars: false,
+        dragDevices: PointerDeviceKind.values.toSet(),
+      ),
+      child: Scrollbar(
+        controller: _controller,
+        thumbVisibility: true,
+        child: builder == null
+            ? SingleChildScrollView(
+                controller: _controller,
+                scrollDirection: Axis.horizontal,
+                padding: padding,
+                child: widget.child,
+              )
+            : ListView.separated(
+                controller: _controller,
+                scrollDirection: Axis.horizontal,
+                padding: padding,
+                itemCount: widget.itemCount,
+                separatorBuilder: (_, _) => SizedBox(width: widget.spacing),
+                itemBuilder: builder,
+              ),
+      ),
+    );
+  }
+}

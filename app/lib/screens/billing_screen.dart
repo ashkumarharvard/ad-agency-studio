@@ -247,8 +247,7 @@ class _BillingScreenState extends State<BillingScreen> {
                     onRetry: () => setState(() => _keys = _loadKeys()),
                     builder: (context, rows) => rows.isEmpty
                         ? const Text('No customers yet.')
-                        : SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
+                        : HorizontalScroll(
                             child: DataTable(
                               columns: const [
                                 DataColumn(label: Text('Customer')),

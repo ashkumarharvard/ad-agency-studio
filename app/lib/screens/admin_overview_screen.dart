@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' show PointerDeviceKind;
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -443,17 +442,12 @@ class _PlatformPane extends StatelessWidget {
         Text('Latest content', style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
         if (d.contents.isEmpty) const Text('Nothing created yet.'),
-        SizedBox(
-          height: d.contents.isEmpty ? 0 : 210,
-          // Mouse users can drag the strip as well as use the scrollbar.
-          child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context)
-                .copyWith(dragDevices: PointerDeviceKind.values.toSet()),
-            child: ListView.separated(
-              padding: const EdgeInsets.only(bottom: 12),
-              scrollDirection: Axis.horizontal,
+        if (d.contents.isNotEmpty)
+          SizedBox(
+            height: 210,
+            child: HorizontalScroll.builder(
               itemCount: d.contents.length.clamp(0, 20),
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              spacing: 8,
               itemBuilder: (ctx, i) {
                 final c = d.contents[i];
                 return SizedBox(
@@ -469,7 +463,6 @@ class _PlatformPane extends StatelessWidget {
               },
             ),
           ),
-        ),
       ],
     );
   }
