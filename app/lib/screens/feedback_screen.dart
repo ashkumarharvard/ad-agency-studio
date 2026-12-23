@@ -169,8 +169,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     );
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: HorizontalScroll(
         child: DataTable(
           sortColumnIndex: _sortColumn,
           sortAscending: _ascending,

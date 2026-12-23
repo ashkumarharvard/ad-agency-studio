@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trailbase/trailbase.dart';
@@ -345,3 +347,41 @@ String contactSummary(Rec? r) => [
   r?['contact_email'],
   r?['contact_phone'],
 ].where((v) => v != null && '$v'.isNotEmpty).join(' · ');
+
+/// Horizontal scrolling for wide content (tables, strips) with an always-visible scrollbar.
+/// Material only adds desktop scrollbars to vertical scroll views; mouse users can also drag.
+class HorizontalScroll extends StatefulWidget {
+  final Widget child;
+  const HorizontalScroll({super.key, required this.child});
+
+  @override
+  State<HorizontalScroll> createState() => _HorizontalScrollState();
+}
+
+class _HorizontalScrollState extends State<HorizontalScroll> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollConfiguration(
+    behavior: ScrollConfiguration.of(context).copyWith(
+      scrollbars: false,
+      dragDevices: PointerDeviceKind.values.toSet(),
+    ),
+    child: Scrollbar(
+      controller: _controller,
+      thumbVisibility: true,
+      child: SingleChildScrollView(
+        controller: _controller,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(bottom: 14),
+        child: widget.child,
+      ),
+    ),
+  );
+}

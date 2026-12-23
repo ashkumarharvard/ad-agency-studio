@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' show PointerDeviceKind;
 
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -443,33 +442,27 @@ class _PlatformPane extends StatelessWidget {
         Text('Latest content', style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
         if (d.contents.isEmpty) const Text('Nothing created yet.'),
-        SizedBox(
-          height: d.contents.isEmpty ? 0 : 210,
-          // Mouse users can drag the strip as well as use the scrollbar.
-          child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context)
-                .copyWith(dragDevices: PointerDeviceKind.values.toSet()),
-            child: ListView.separated(
-              padding: const EdgeInsets.only(bottom: 12),
-              scrollDirection: Axis.horizontal,
-              itemCount: d.contents.length.clamp(0, 20),
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (ctx, i) {
-                final c = d.contents[i];
-                return SizedBox(
-                  width: 150,
-                  child: _ContentTile(
-                    content: c,
-                    caption:
-                        '${d.agencyNames[c['agency_id']] ?? ''}\n'
-                        '${d.customerNames[c['customer_id']] ?? 'No customer'}',
-                    onTap: () => _showContent(ctx, d, c),
+        if (d.contents.isNotEmpty)
+          HorizontalScroll(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                for (final c in d.contents.take(20))
+                  SizedBox(
+                    width: 150,
+                    height: 198,
+                    child: _ContentTile(
+                      content: c,
+                      caption:
+                          '${d.agencyNames[c['agency_id']] ?? ''}\n'
+                          '${d.customerNames[c['customer_id']] ?? 'No customer'}',
+                      onTap: () => _showContent(context, d, c),
+                    ),
                   ),
-                );
-              },
+              ],
             ),
           ),
-        ),
       ],
     );
   }

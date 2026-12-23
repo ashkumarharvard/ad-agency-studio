@@ -227,8 +227,7 @@ class _UsageScreenState extends State<UsageScreen> {
               if (custs.isNotEmpty) ...[
                 const SizedBox(height: 24),
                 Text('Cost by customer', style: theme.textTheme.titleMedium),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                HorizontalScroll(
                   child: DataTable(
                     columns: const [
                       DataColumn(label: Text('Customer')),
@@ -301,8 +300,7 @@ class _UsageScreenState extends State<UsageScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                HorizontalScroll(
                   child: DataTable(
                     columns: const [
                       DataColumn(label: Text('Member')),
@@ -348,8 +346,7 @@ class _UsageScreenState extends State<UsageScreen> {
                   child: Text('No generations in this period.'),
                 )
               else
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                HorizontalScroll(
                   child: DataTable(
                     columns: [
                       const DataColumn(label: Text('When')),
@@ -473,8 +470,7 @@ class _Reconciliation extends StatelessWidget {
               'Reconciliation with OpenRouter (this UTC month)',
               style: theme.textTheme.titleMedium,
             ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+            HorizontalScroll(
               child: DataTable(
                 columns: const [
                   DataColumn(label: Text('Customer')),
