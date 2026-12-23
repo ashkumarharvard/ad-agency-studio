@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -121,15 +122,22 @@ class _MediaKitVideoState extends State<_MediaKitVideo> {
     _open();
   }
 
+  static bool _hasFrame(int? width) => (width ?? 0) > 0;
+
+  // Besides real tracks, mpv always lists 'auto' and 'no'.
+  static bool _audioOnly(Tracks t) => t.video.length == 2 && t.audio.length > 2;
+
   Future<void> _open() async {
     final url = _url = bytesToObjectUrl(widget.bytes, widget.mime);
     try {
       if (url == null) throw 'Video playback is not supported on this platform';
       await _player.open(Media(url), play: false);
-      if ((_player.state.width ?? 0) <= 0) {
-        await _player.stream.width
-            .firstWhere((w) => (w ?? 0) > 0)
-            .timeout(const Duration(seconds: 20));
+      if (!_hasFrame(_player.state.width) &&
+          !_audioOnly(_player.state.tracks)) {
+        await Future.any([
+          _player.stream.width.firstWhere(_hasFrame),
+          _player.stream.tracks.firstWhere(_audioOnly),
+        ]).timeout(const Duration(seconds: 20));
       }
       if (mounted) setState(() => _ready = true);
     } catch (e) {
@@ -159,9 +167,10 @@ class _MediaKitVideoState extends State<_MediaKitVideo> {
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    final w = _player.state.width!, h = _player.state.height ?? w;
+    final w = _player.state.width ?? 0, h = _player.state.height ?? 0;
+    // Wider videos are letterboxed so the player stays tall enough for its controls.
     return AspectRatio(
-      aspectRatio: h > 0 ? w / h : 16 / 9,
+      aspectRatio: w > 0 && h > 0 ? min(w / h, 16 / 9) : 16 / 9,
       child: Video(controller: _controller),
     );
   }
