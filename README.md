@@ -59,7 +59,7 @@ cd app && flutter build linux --release --dart-define=TRAILBASE_URL=https://stud
 
 - **Run it:** desktops running the app need GTK 3 and libmpv (`sudo apt-get install -y libgtk-3-0 libmpv2`).
 - **Downloads:** Library downloads are saved to `~/Downloads`.
-- **Video:** videos play through libmpv (`video_player_media_kit`).
+- **Video:** videos play through libmpv (`media_kit`). If the hardware decoder fails, libmpv decodes in software.
 - **Links:** Connect account, Stripe and OpenRouter credit pages open in the system browser. After connecting an
   account, refresh **Social accounts** in the app.
 - **CORS:** CORS doesn't apply to desktop apps, so OpenRouter and TrailBase calls work without browser restrictions.
